@@ -24,4 +24,8 @@ Recipes and photos stay in the browser's own storage on each device. Nothing is 
 - `starters.js` the starter recipes and everyday ingredients
 - `sw.js` offline support
 
-The starter photos are CC BY 2.0, credited in `photos/CREDITS.md`. The Archivo font is under the SIL Open Font License, in `fonts/`.
+## License
+
+Free to use, change and share for any noncommercial purpose, under the [PolyForm Noncommercial License 1.0.0](LICENSE). Selling it or using it commercially is not allowed.
+
+Two things in here belong to other people and keep their own licenses: the starter photos are CC BY 2.0, credited in `photos/CREDITS.md`, and the Archivo font is under the SIL Open Font License, in `fonts/`.
