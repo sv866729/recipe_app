@@ -52,3 +52,46 @@ test('finds the times in a step', () => {
   assert.deepEqual(K.times('Cook 3 minutes a side, 3 minutes more'), [180]);
   assert.deepEqual(K.times('Add 2 medium onions, 1/4 cup milk and 3 more. Heat to 425°F. Use a small pan.'), []);
 });
+test('keeps the amount apart from the ingredient', () => {
+  const S = (l) => { const x = K.split(l); return [x.amount, x.name]; };
+  assert.deepEqual(S('1 1/2 lb ground beef'), ['1 1/2 lb', 'ground beef']);
+  assert.deepEqual(S('2 onions, chopped'), ['2', 'onions, chopped']);
+  assert.deepEqual(S('1 (14 oz) can tomatoes'), ['1 (14 oz) can', 'tomatoes']);
+  assert.deepEqual(S('1 14-oz can tomatoes'), ['1 14-oz can', 'tomatoes']);
+  assert.deepEqual(S('a pinch of salt'), ['a pinch', 'salt']);
+  assert.deepEqual(S('2 to 3 cloves garlic'), ['2 to 3 cloves', 'garlic']);
+  assert.deepEqual(S('Salt'), ['', 'Salt']);
+  assert.deepEqual(S('cloves'), ['', 'cloves']);
+  assert.deepEqual(S('1/2 tsp\tcloves'), ['1/2 tsp', 'cloves']);
+  assert.deepEqual(S(K.join('', '7 Up')), ['', '7 Up']);
+  const p = (l) => { const { qty, unit, name } = K.parse(l); return [qty, unit, name]; };
+  assert.deepEqual(p('1/2 tsp\tcloves'), [0.5, 'tsp', 'cloves']);
+  assert.deepEqual(p('\t7 Up'), [null, '', '7 Up']);
+  assert.deepEqual(p('1 lb\tsteak, sliced'), [1, 'lb', 'steak']);
+  assert.equal(K.shopping([{ name: 'A', ingredients: ['1 cup\tmilk'] }, { name: 'B', ingredients: ['2 cups milk'] }], [])[0].text, '3 cups milk');
+});
+test('splitting a starter ingredient does not change what it means', () => {
+  for (const r of require('../starters.js').STARTERS) for (const l of r.ingredients) {
+    const { amount, name } = K.split(l), a = K.parse(l), b = K.parse(K.join(amount, name));
+    assert.deepEqual([b.qty, b.unit, b.key], [a.qty, a.unit, a.key], l);
+  }
+});
+test('timers can be added to a step or taken off it', () => {
+  assert.deepEqual(K.step('Simmer 15 minutes').timers, [900]);
+  assert.deepEqual(K.step('Simmer 15 minutes\t-900,300').timers, [300]);
+  assert.deepEqual(K.step('Let it cool\t600').timers, [600]);
+  assert.deepEqual(K.step('Let it cool\tjunk,999999999').timers, []);
+});
+test('search ignores capitals and plurals on both sides', () => {
+  for (const q of ['Limes', 'limes', 'LIME', 'lime']) for (const t of ['2 Limes', '1 lime', 'LIMES']) assert.ok(K.finds(q, t), q + ' in ' + t);
+  assert.ok(K.finds('Tomato soup', 'soup, 2 TOMATOES')); assert.ok(K.finds('jalapenos', 'Jalapeño')); assert.ok(!K.finds('lime', 'lemon'));
+  assert.equal(K.keyOf('Limes'), K.keyOf('lime'));
+});
+test('guesses the ingredient being typed', () => {
+  const N = ['lime', 'lime juice', 'tomatoes', 'canned tomatoes', 'broccoli', 'rice', 'ground beef', 'butter', 'peanut butter'];
+  assert.deepEqual(K.suggest('Limes', N), ['lime', 'lime juice']);
+  assert.deepEqual(K.suggest('TOM', N), ['tomatoes', 'canned tomatoes']);
+  assert.deepEqual(K.suggest('brocoli', N), ['broccoli']);
+  assert.deepEqual(K.suggest('beef', N), ['ground beef']);
+  assert.deepEqual(K.suggest('x', N), []); assert.deepEqual(K.suggest('', N), []);
+});

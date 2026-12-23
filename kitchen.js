@@ -63,7 +63,31 @@ const Kitchen = (() => {
     return total;
   }
 
+  // A saved ingredient is "amount<tab>ingredient". Lines without the tab (starters, pasted lists,
+  // older recipes) are split by looking for a number and a measuring word at the start.
+  const AMOUNT = new RegExp('^(?:(?:NUM(?:\\s*(?:-|–|to)\\s*NUM)?(?![\\d/])\\s*(?:\\([^)]*\\)\\s*)?(?:\\d+(?:\\.\\d+)?[\\s-]*(?:oz|ounce|g|ml|lb)\\.?\\s+(?=(?:can|jar|bag|box|package|bottle)s?\\b))?(?:(?:UNIT)\\b\\.?(?=\\s))?)|(?:an?\\s+)?(?:UNIT)\\b\\.?(?=\\s))'
+    .replaceAll('NUM', '(?:\\d+\\s+\\d+\\/\\d+|\\d+\\/\\d+|\\d*\\.\\d+|\\d+\\s*[½⅓⅔¼¾⅛⅜⅝⅞]?|[½⅓⅔¼¾⅛⅜⅝⅞])').replaceAll('UNIT', Object.values(UNITS).join('|')), 'i');
+  function split(line) {
+    const at = line.indexOf('\t');
+    if (at >= 0) return { amount: line.slice(0, at).trim(), name: line.slice(at + 1).replace(/\t/g, ' ').trim() };
+    const s = line.trim().replace(/^[-*•·]\s*/, '').replace(/\u2044/g, '/').replace(/\s+/g, ' '), m = s.match(AMOUNT), name = m ? s.slice(m[0].length).trim().replace(/^of\s+/i, '') : '';
+    return name ? { amount: m[0].trim(), name } : { amount: '', name: s };
+  }
+  const join = (amount, name) => { amount = amount.replace(/\s+/g, ' ').trim(); name = name.replace(/\s+/g, ' ').trim(); return name ? amount + '\t' + name : amount && '\t' + amount; };
+
+  // A saved step is its text, then an optional tab and timer changes in seconds: "300" adds one, "-600" hides one found in the text.
+  function step(line) {
+    const [text, extra = ''] = line.split('\t'), edits = extra.split(',').map(Number).filter((n) => Number.isInteger(n) && Math.abs(n) >= 1 && Math.abs(n) <= 86400);
+    const timers = times(text).filter((t) => !edits.includes(-t));
+    for (const n of edits) if (n > 0 && !timers.includes(n)) timers.push(n);
+    return { text, edits, timers };
+  }
+
   function parse(line) {
+    if (line.includes('\t')) { // she said which part is which, so nothing is guessed
+      const { amount, name } = split(line), a = amount ? parse(amount + ' x') : { qty: null, unit: '' }, bare = name.replace(/\([^)]*\)/g, ' ').replace(/,.*$/, '').replace(/\s+(to taste|for serving|for garnish|as needed)$/i, '').replace(/\s+/g, ' ').trim(), t = tokens(bare);
+      return { qty: a.qty, unit: a.unit, name: bare, tokens: t, key: t.join(' ') };
+    }
     const N = '(?:\\d+\\s+\\d+\\/\\d+|\\d+\\/\\d+|\\d*\\.\\d+|\\d+\\s*[½⅓⅔¼¾⅛⅜⅝⅞]?|[½⅓⅔¼¾⅛⅜⅝⅞])';
     let s = line.trim().replace(/^[-*•·]\s*/, '').replace(/\([^)]*\)/g, ' ').replace(/\u2044/g, '/').replace(/\s+/g, ' ').trim();
     let qty = null, unit = '';
@@ -173,6 +197,38 @@ const Kitchen = (() => {
     return out;
   }
 
-  return { times, isStaple, parse, tokens, same, match, shopping, amount, ORDER };
+  // Search: both sides in lower case, without accents, and singular, so Limes, limes and lime are one word.
+  const plain = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const words = (s) => plain(s).split(/[^a-z0-9&]+/).filter(Boolean);
+  function finds(query, text) {
+    const hay = plain(text) + ' ' + words(text).map(singular).join(' ');
+    return words(query).every((w) => hay.includes(w) || hay.includes(singular(w)));
+  }
+  const keyOf = (name) => tokens(name).join(' ');
+
+  // How many letters apart two words are, giving up past max.
+  function apart(a, b, max) {
+    if (Math.abs(a.length - b.length) > max) return max + 1;
+    let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) {
+      const next = [i];
+      for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      row = next;
+    }
+    return row[b.length];
+  }
+  // Ingredients already known that look like what is being typed, best guess first. Small spelling slips count.
+  function suggest(typed, names, limit = 4) {
+    const q = words(typed).map(singular).join(' '); if (q.length < 2) return [];
+    const slip = q.length > 7 ? 2 : q.length > 4 ? 1 : 0, out = [];
+    names.forEach((name, i) => {
+      const n = words(name).map(singular).join(' ');
+      const score = n === q ? 0 : n.startsWith(q) ? 1 : (' ' + n).includes(' ' + q) ? 2 : slip && apart(q, n, slip) <= slip ? 3 : -1;
+      if (score >= 0) out.push({ name, score, i });
+    });
+    return out.sort((a, b) => a.score - b.score || a.name.length - b.name.length || a.i - b.i).slice(0, limit).map((o) => o.name);
+  }
+
+  return { finds, keyOf, suggest, split, join, step, times, isStaple, parse, tokens, same, match, shopping, amount, ORDER };
 })();
 if (typeof module !== 'undefined') module.exports = Kitchen;

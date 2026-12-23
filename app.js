@@ -128,6 +128,7 @@ function render(keep) {
   scrollTo(0, keep === true ? y : (ui.scroll[location.hash] && keep === 'back' ? ui.scroll[location.hash] : 0));
   if (name === 'r') { loadFull(recipes.get(id)); if (isPhone) prepareLink(recipes.get(id)); }
   if (name === 'backup') prepareBackup();
+  if (S.timers.length) tickTimers();
   if (name === 'add' || name === 'edit') document.querySelectorAll('.rows').forEach((b) => syncRows(b, false));
 }
 function drawNav(name) {
@@ -150,16 +151,16 @@ function home() {
     <div id="cards">${cards()}</div>`;
 }
 function cards() {
-  const words = ui.q.toLowerCase().split(/\s+/).filter(Boolean);
-  const L = sorted().filter((r) => (ui.cat === 'All' || (ui.cat === 'Favorites' ? r.fav : r.section === ui.cat)) && words.every((w) => (r.name + ' ' + r.ingredients.join(' ')).toLowerCase().includes(w)));
+  const L = sorted().filter((r) => (ui.cat === 'All' || (ui.cat === 'Favorites' ? r.fav : r.section === ui.cat)) && Kitchen.finds(ui.q, r.name + ' ' + r.ingredients.join(' ')));
   if (!L.length) return `<div class="empty stack">${recipes.size ? '<p>No recipes match that.</p>' : `<p>No recipes yet.</p><a class="btn red" href="#/add">${ic('plus')}Add a recipe</a>`}</div>`;
   return `<div class="cards">${L.map((r) => { const p = pic(cover(r)); return `<a class="card ${color(r)} ${p ? '' : 'bare'}" href="#/r/${esc(r.id)}">${p}${r.fav ? ic('heart', 'fav') : ''}<span class="t"><span class="big">${esc(r.name)}</span><small><b>${esc(r.time)}</b>${lastMade(r)}</small></span></a>`; }).join('')}</div>`;
 }
 
+const ingLine = (l) => { const { amount, name } = Kitchen.split(l); return `${amount ? `<b>${esc(amount)}</b> ` : ''}${esc(name)}`; };
 function recipePage(id) {
   const r = recipes.get(id), p = cover(r), I = ui.side === 'I', done = ui.ticks[id + ui.side] || new Set();
   const tools = `<div class="tools">${sq('Back', 'left', 'back')}${isPhone && navigator.share ? sq('Share recipe', 'share', 'shareRecipe') : ''}${sq(r.fav ? 'Remove from favorites' : 'Add to favorites', 'heart', 'fav', r.fav ? 'fillheart' : '')}${sq('Edit recipe', 'edit', 'edit')}</div>`;
-  const lines = (I ? r.ingredients : r.steps).map((t, i) => `<button class="line ${done.has(i) ? 'done' : ''}" data-act="tick" data-i="${i}" aria-pressed="${done.has(i)}">${I ? `<i>${ic('check')}</i>` : `<b class="n">${i + 1}</b>`}<span>${esc(t)}</span></button>${I ? '' : stepTimers(r, t, i)}`).join('');
+  const lines = (I ? r.ingredients : r.steps).map((t, i) => `<button class="line ${done.has(i) ? 'done' : ''}" data-act="tick" data-i="${i}" aria-pressed="${done.has(i)}">${I ? `<i>${ic('check')}</i>` : `<b class="n">${i + 1}</b>`}<span>${I ? ingLine(t) : esc(Kitchen.step(t).text)}</span></button>${I ? '' : stepTimers(r, t, i)}`).join('');
   return `<div class="recipe"><div>
     ${p ? `<div class="hero"><img id="full" src="${fullUrl?.id === p ? fullUrl.url : photoUrl(p)}" alt="Photo of ${esc(r.name)}">${tools}</div>
     <div class="name ${color(r)}"><h1>${esc(r.name)}</h1>${facts(r) ? `<p>${facts(r)}</p>` : ''}</div>` : poster(r, tools)}
@@ -167,7 +168,7 @@ function recipePage(id) {
     </div><div class="wrap">
     <div class="seg"><button data-act="side" data-v="I" aria-pressed="${I}">Ingredients</button><button data-act="side" data-v="S" aria-pressed="${!I}">Steps</button></div>
     ${lines || `<p style="padding:16px 0">No ${I ? 'ingredients' : 'steps'} written down yet.</p>`}
-    <form class="row addline" data-form="addLine"><input id="addLine" type="text" placeholder="${I ? 'Add an ingredient' : 'Add a step'}" aria-label="${I ? 'Add an ingredient' : 'Add a step'}" autocomplete="off" enterkeyhint="done"><button class="sq" aria-label="Add">${ic('plus')}</button></form>
+    <form class="row addline" data-form="addLine">${I ? '<input id="addAmt" class="amt" type="text" placeholder="Amount" aria-label="Amount" autocomplete="off" enterkeyhint="next">' : ''}<input id="addLine" ${I ? 'data-guess ' : ''}type="text" placeholder="${I ? 'Ingredient' : 'Add a step'}" aria-label="${I ? 'Add an ingredient' : 'Add a step'}" autocomplete="off" enterkeyhint="done"><button class="sq" aria-label="Add">${ic('plus')}</button></form><div class="guesses"></div>
     ${I ? '' : `<button class="btn" style="width:calc(100% - 5px);margin-top:14px" data-act="timerSheet">${ic('clock')}Set a timer</button>`}
     <h2>${r.made.length ? `Made ${r.made.length} time${r.made.length > 1 ? 's' : ''}` : 'Not made yet'}</h2>
     ${r.made.length ? `<div class="log">${r.made.map((m) => `<button data-act="log" data-id="${esc(m.id)}" aria-label="Made ${short(m.date)}">${pic(m.photo) || `<span class="none">${ic('cam')}</span>`}${short(m.date)}</button>`).join('')}</div>` : ''}
@@ -222,7 +223,7 @@ function sharedPage(code) {
   }
   if (shared.bad) return '<div class="empty stack"><h1 style="font-size:36px">This link does not work</h1><p>Part of it may have been cut off. Ask for it to be sent again.</p><a class="btn yellow" href="#/">Go to my recipes</a></div>';
   if (!shared.r) return '<div class="empty">Opening the recipe</div>';
-  const r = shared.r, L = (t, a, tag) => (a.length ? `<h2>${t}</h2>${a.map((l, i) => `<div class="line" style="cursor:auto">${tag ? `<b class="n">${i + 1}</b>` : ''}<span>${esc(l)}</span></div>`).join('')}` : '');
+  const r = shared.r, L = (t, a, tag) => (a.length ? `<h2>${t}</h2>${a.map((l, i) => `<div class="line" style="cursor:auto">${tag ? `<b class="n">${i + 1}</b>` : ''}<span>${tag ? esc(Kitchen.step(l).text) : ingLine(l)}</span></div>`).join('')}` : '');
   return `<div class="recipe"><div>${poster(r, '<p class="sent">Someone shared a recipe with you</p>')}
     <div class="wrap"><div class="acts"><button class="btn yellow" data-act="keep">${ic('plus')}Save to my recipes</button>${isApple && !installed ? '<button class="btn" data-act="copyLink">Copy link</button><p style="font-size:15px">Already have this app on your Home Screen? Copy the link, open the app, tap Add, and paste it there.</p>' : ''}</div></div></div>
     <div class="wrap">${L('Ingredients', r.ingredients)}${L('Steps', r.steps, true)}</div></div>`;
@@ -234,15 +235,34 @@ function poster(r, top) {
   return `<div class="poster ${color(r)}">${top}<h1 style="font-size:min(${max}px, calc((100cqw - 36px) / ${(longest * 0.68).toFixed(2)}))">${esc(r.name)}</h1>${facts(r) ? `<p>${facts(r)}</p>` : ''}</div>`;
 }
 
+// Every ingredient the app knows, once each: the everyday lists first, then what her recipes use.
+function knownNames() {
+  const all = new Map(), add = (n) => { const k = Kitchen.keyOf(n); if (k && n.length < 40 && !all.has(k)) all.set(k, n.toLowerCase()); };
+  Object.values(COMMON).flat().forEach(add);
+  for (const r of recipes.values()) for (const l of r.ingredients) add(Kitchen.parse(l).name);
+  return all;
+}
+const hasIt = (n) => S.have.some((h) => Kitchen.keyOf(h) === Kitchen.keyOf(n));
+function addHave(n) { if (!hasIt(n)) S.have.push(knownNames().get(Kitchen.keyOf(n)) || n.toLowerCase()); }
+// Guesses sit under the box being typed in. Tapping one uses the name already known, so near-copies don't pile up.
+let guessNames = null;
+const guessBox = (t) => (t.closest('.item') ? $('.guesses', t.closest('.item')) : t.closest('form').nextElementSibling);
+function clearGuesses(keep) { document.querySelectorAll('.guesses').forEach((g) => { if (g !== keep && g.innerHTML) g.innerHTML = ''; }); }
+function guess(t) {
+  const box = guessBox(t), q = Kitchen.split(t.value.replace(/\t/g, ' ')).name.replace(/,.*$/, '').trim(); guessNames ??= [...knownNames().values()];
+  const L = t.value.includes(',') ? [] : Kitchen.suggest(q, guessNames).filter((n) => n !== t.value.trim() && !(t.id === 'have' && hasIt(n)));
+  clearGuesses(box);
+  box.innerHTML = L.map((n) => `<button type="button" class="chip blue" data-act="useGuess" data-v="${esc(n)}">${esc(n)}</button>`).join('');
+}
+
 function havePage() {
-  const names = [...new Set([...recipes.values()].flatMap((r) => r.ingredients.map((l) => Kitchen.parse(l).name.toLowerCase())))].filter((n) => n && n.length < 40).sort();
   // Ingredients from her own recipes that the everyday lists don't already cover.
   const known = Object.values(COMMON).flat().map(Kitchen.tokens), mine = new Map();
   for (const r of recipes.values()) if (r.updated) for (const l of r.ingredients) { const it = Kitchen.parse(l); if (it.key && it.name.length < 40 && !mine.has(it.key) && !Kitchen.isStaple(it) && !known.some((t) => Kitchen.same(t, it.tokens))) mine.set(it.key, it.name.toLowerCase()); }
-  const quick = Object.entries({ ...(mine.size && { 'From your recipes': [...mine.values()].sort() }), ...COMMON }).map(([g, items]) => { const left = items.filter((i) => !S.have.includes(i)); return left.length ? `<h3>${g}</h3><div class="wrapchips">${left.map((i) => `<button class="chip" data-act="haveAdd" data-v="${esc(i)}">${ic('plus')}${esc(i)}</button>`).join('')}</div>` : ''; }).join('');
+  const quick = Object.entries({ ...(mine.size && { 'From your recipes': [...mine.values()].sort() }), ...COMMON }).map(([g, items]) => { const left = items.filter((i) => !hasIt(i)); return left.length ? `<h3>${g}</h3><div class="wrapchips">${left.map((i) => `<button class="chip" data-act="haveAdd" data-v="${esc(i)}">${ic('plus')}${esc(i)}</button>`).join('')}</div>` : ''; }).join('');
   const found = [...recipes.values()].map((r) => ({ r, ...Kitchen.match(r, S.have) })).filter((f) => f.hit.length).sort((a, b) => a.need.length - b.need.length || b.hit.length - a.hit.length || a.r.name.localeCompare(b.r.name));
   return `<div class="head blue"><h1>What can I make?</h1></div>
-    <div class="panel"><form class="row" data-form="have"><input id="have" type="text" list="known" placeholder="Type an ingredient" aria-label="Add an ingredient you have" autocomplete="off" autocapitalize="none" enterkeyhint="done"><button class="chip" style="background:#000;color:#fff;min-height:50px;padding:0 20px">Add</button></form><datalist id="known">${names.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
+    <div class="panel"><form class="row" data-form="have"><input id="have" type="text" data-guess placeholder="Type an ingredient" aria-label="Add an ingredient you have" autocomplete="off" autocapitalize="none" enterkeyhint="done"><button class="chip" style="background:#000;color:#fff;min-height:50px;padding:0 20px">Add</button></form><div class="guesses"></div>
     ${S.have.length ? `<div class="wrapchips">${S.have.map((h, i) => `<button class="chip" data-act="haveDrop" data-i="${i}" aria-label="Remove ${esc(h)}">${esc(h)}${ic('x')}</button>`).join('')}</div>` : ''}
     <details id="quick" ${ui.quick || !S.have.length ? 'open' : ''}><summary>Tap to add everyday things</summary><div>${quick}</div></details>
     <p style="font-size:15px">Salt, pepper, oil and water don't count.${S.have.length > 1 ? ' <button class="link" data-act="haveClear" style="min-height:44px">Clear all</button>' : ''}</p></div>
@@ -273,7 +293,7 @@ function listPage() {
 }
 
 /* ---------- add and edit ---------- */
-const lines = (s, numbered) => s.split(/\r?\n/).map((l) => l.trim().replace(/^[-*•·]\s+/, '').replace(numbered ? /^(step\s*)?\d+[.):]\s+/i : /^$/, '').trim()).filter(Boolean);
+const lines = (s, numbered) => s.split(/\r?\n/).map((l) => l.replace(/\t/g, ' ').trim().replace(/^[-*•·]\s+/, '').replace(numbered ? /^(step\s*)?\d+[.):]\s+/i : /^$/, '').trim()).filter(Boolean);
 function formPage(id) {
   if (!formState || formState.id !== (id || null)) {
     const r = id && recipes.get(id), d = S.draft && S.draft.id === (id || null) ? S.draft.v : null;
@@ -295,30 +315,57 @@ function formPage(id) {
     ${f('note', 'Next time', 'More garlic', 2)}
     <button class="btn red">Save recipe</button>${id ? '<button type="button" class="link" data-act="delete">Delete recipe</button>' : ''}</form>`;
 }
-const HINTS = { ingredients: ['1 lb ground beef', '2 onions, chopped', '1 can tomatoes'], steps: ['Brown the beef for 8 minutes', 'Add the onions'] };
-const rowHtml = (k, text) => `<div class="item"><textarea rows="1" data-row="${k}" enterkeyhint="next">${esc(text)}</textarea><button type="button" data-act="rowDrop">${ic('x')}</button></div>`;
-const rowList = (k, title, add) => `<fieldset><legend>${title}</legend><div class="rows ${k}" data-rows="${k}">${formState.v[k].map((t) => rowHtml(k, t)).join('')}</div><button type="button" class="btn slim" data-act="rowAdd" data-v="${k}">${ic('plus')}${add}</button></fieldset>`;
+const HINTS = { ingredients: [['1 lb', 'ground beef'], ['2', 'onions, chopped'], ['1 can', 'tomatoes']], steps: ['Brown the beef for 8 minutes', 'Add the onions'] };
+const dropBtn = () => `<button type="button" data-act="rowDrop">${ic('x')}</button>`;
+function rowHtml(k, line) {
+  if (k === 'steps') { const { text, edits } = Kitchen.step(line); return `<div class="item" data-edits="${edits}"><div class="body"><textarea rows="1" data-row="steps" enterkeyhint="next">${esc(text)}</textarea><div class="tset"></div></div>${dropBtn()}</div>`; }
+  const { amount, name } = Kitchen.split(line);
+  return `<div class="item"><input class="amt" type="text" data-amt value="${esc(amount)}" autocomplete="off" autocapitalize="none" enterkeyhint="next"><textarea rows="1" data-row="ingredients" data-guess autocapitalize="none" enterkeyhint="next">${esc(name)}</textarea>${dropBtn()}<div class="guesses"></div></div>`;
+}
+const rowList = (k, title, add) => `<fieldset><legend>${title}</legend>${k === 'ingredients' ? '<div class="cols" aria-hidden="true"><span>Amount</span><span>Ingredient</span></div>' : '<p class="hint">Type a time, like "8 minutes", and the timer is added for you.</p>'}<div class="rows ${k}" data-rows="${k}">${formState.v[k].map((t) => rowHtml(k, t)).join('')}</div><button type="button" class="btn slim" data-act="rowAdd" data-v="${k}">${ic('plus')}${add}</button></fieldset>`;
 const grow = (t) => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; };
-// Keep numbering, hints and the saved draft in step with the rows on screen.
+const rowText = (el) => $('textarea', el), rowAmt = (el) => $('[data-amt]', el), rowEmpty = (el) => !rowText(el).value.trim() && !rowAmt(el)?.value.trim();
+const rowLine = (el) => { const t = rowText(el).value.replace(/\t/g, ' '), a = rowAmt(el); return a ? (rowEmpty(el) ? '' : a.value.replace(/\t/g, ' ') + '\t' + t) : t + (el.dataset.edits ? '\t' + el.dataset.edits : ''); };
+const rowFocus = (el) => { const a = rowAmt(el); (a && !rowText(el).value ? a : rowText(el)).focus(); };
+// "1 lb steak" typed into the ingredient box alone: move the amount over, once, so she can still overrule it.
+function rowSplit(el) {
+  const a = rowAmt(el), t = rowText(el); if (!a || a.value.trim() || el.dataset.split) return;
+  const x = Kitchen.split(t.value.replace(/\t/g, ' ')); if (x.amount) { el.dataset.split = 1; a.value = x.amount; t.value = x.name; }
+}
+// Keep numbering, hints, timers and the saved draft in step with the rows on screen.
 function syncRows(box, typed = true) {
-  const k = box.dataset.rows, all = [...box.querySelectorAll('textarea')], what = k === 'steps' ? 'Step' : 'Ingredient';
-  all.forEach((t, i) => { t.placeholder = all.every((x) => !x.value) ? HINTS[k][i] || '' : ''; t.setAttribute('aria-label', `${what} ${i + 1}`); t.nextElementSibling.setAttribute('aria-label', `Remove ${what.toLowerCase()} ${i + 1}`); grow(t); });
-  if (typed) { formState.v[k] = all.map((t) => t.value); formState.dirty = true; saveDraft(); }
+  const k = box.dataset.rows, all = [...box.children], none = all.every(rowEmpty), what = k === 'steps' ? 'Step' : 'Ingredient';
+  all.forEach((el, i) => {
+    const t = rowText(el), a = rowAmt(el), hint = none ? HINTS[k][i] || '' : '';
+    t.placeholder = a ? hint[1] || '' : hint; t.setAttribute('aria-label', `${what} ${i + 1}`);
+    if (a) { a.placeholder = hint[0] || ''; a.setAttribute('aria-label', `Amount for ingredient ${i + 1}`); }
+    else {
+      const html = Kitchen.step(rowLine(el)).timers.map((s) => `<button type="button" class="chip yellow" data-act="stepTimerOff" data-secs="${s}" aria-label="Remove the ${spell(s)} timer">${ic('clock')}${spell(s)}${ic('x')}</button>`).join('') + `<button type="button" class="chip" data-act="timerSheet">${ic('plus')}Timer</button>`, set = $('.tset', el);
+      if (set.dataset.html !== html) { set.innerHTML = html; set.dataset.html = html; }
+    }
+    $('[data-act=rowDrop]', el).setAttribute('aria-label', `Remove ${what.toLowerCase()} ${i + 1}`); grow(t);
+  });
+  if (typed) { formState.v[k] = all.map(rowLine); formState.dirty = true; saveDraft(); }
 }
 function rowInput(t, how) {
-  const box = t.closest('.rows'), k = t.dataset.row;
-  if (t.value.includes('\n')) {
+  const box = t.closest('.rows'), k = box.dataset.rows, el = t.closest('.item');
+  if (t.dataset.row && t.value.includes('\n')) {
     // Enter starts the next row. A pasted list becomes one row per item.
     const enter = /^insert(LineBreak|Paragraph|Text)$/.test(how || ''), parts = enter ? t.value.split('\n') : lines(t.value, k === 'steps');
     if (!parts.some((p) => p.trim())) t.value = '';
     else {
-      t.value = parts[0].trim(); let at = t.parentNode;
+      t.value = parts[0].trim(); rowSplit(el); let at = el;
       for (const p of parts.slice(1)) { at.insertAdjacentHTML('afterend', rowHtml(k, p.trim())); at = at.nextElementSibling; }
-      const next = $('textarea', at); next.focus(); if (enter) next.setSelectionRange(0, 0); else next.setSelectionRange(next.value.length, next.value.length);
-      const blank = enter && !next.value && at.nextElementSibling; if (blank && !$('textarea', blank).value) blank.remove(); // use up a spare empty row
+      rowFocus(at); if (enter) rowText(at).setSelectionRange(0, 0);
+      const blank = enter && rowEmpty(at) && at.nextElementSibling; if (blank && rowEmpty(blank) && !blank.dataset.edits) blank.remove(); // use up a spare empty row
     }
   }
   syncRows(box);
+}
+function editTimer(el, secs, on) {
+  const { text, edits } = Kitchen.step(rowLine(el)), rest = edits.filter((n) => Math.abs(n) !== secs), found = Kitchen.times(text).includes(secs);
+  if (on !== found) rest.push(on ? secs : -secs);
+  el.dataset.edits = rest; syncRows(el.parentNode);
 }
 let draftTimer;
 function formInput(el) {
@@ -333,7 +380,7 @@ async function submitRecipe(btn) {
   if (!name) { err.textContent = 'Give the recipe a name first.'; err.hidden = false; $('[name=name]').focus(); return; }
   btn.disabled = true;
   const old = F.id && recipes.get(F.id);
-  const r = { ...(old || { id: uid(), fav: false, photo: null, made: [], created: Date.now() }), name, section: v.section, serves: v.serves.trim(), time: v.time.trim(), ingredients: lines(v.ingredients.join('\n')), steps: lines(v.steps.join('\n'), true), note: v.note.trim() };
+  const r = { ...(old || { id: uid(), fav: false, photo: null, made: [], created: Date.now() }), name, section: v.section, serves: v.serves.trim(), time: v.time.trim(), ingredients: v.ingredients.map((l) => { const x = Kitchen.split(l); return Kitchen.join(x.amount, x.name); }).filter(Boolean), steps: v.steps.map((l) => { const { text, edits } = Kitchen.step(l), t = lines(text, true)[0]; return t ? t + (edits.length ? '\t' + edits : '') : ''; }).filter(Boolean), note: v.note.trim() };
   if (F.photo) r.photo = F.photo.id;
   clearTimeout(draftTimer); const draft = S.draft; delete S.draft;
   try { await saveRecipe(r, F.photo ? [F.photo] : []); } catch (e) { S.draft = draft; btn.disabled = false; return failed(e); }
@@ -369,16 +416,21 @@ async function logSheet(r, id) {
 /* ---------- timers ---------- */
 const clock = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, p = (n) => String(n).padStart(2, '0'); return (h ? h + ':' + p(m) : m) + ':' + p(s % 60); };
 const spell = (s) => (s < 60 ? s + ' sec' : [Math.floor(s / 3600) && Math.floor(s / 3600) + ' hr', Math.floor(s / 60) % 60 && Math.floor(s / 60) % 60 + ' min', s % 60 && s % 60 + ' sec'].filter(Boolean).join(' '));
-const stepTimers = (r, text, i) => { const T = Kitchen.times(text); return T.length ? `<div class="steptimes">${T.map((s) => `<button class="chip yellow" data-act="timerStart" data-secs="${s}" data-label="${esc(r.name)}, step ${i + 1}">${ic('clock')}Start ${spell(s)}</button>`).join('')}</div>` : ''; };
+const stepTimers = (r, line, i) => { const T = Kitchen.step(line).timers; return T.length ? `<div class="steptimes">${T.map((s) => `<button class="chip yellow" data-act="timerStart" data-secs="${s}" data-step="${i}" data-label="${esc(r.name)}, step ${i + 1}">${ic('clock')}Start ${spell(s)}</button>`).join('')}</div>` : ''; };
+const chipTimer = (b) => S.timers.find((t) => t.recipe === route[1] && t.step === +b.dataset.step && t.secs === +b.dataset.secs);
+const pauseTimer = (t) => { if (t.left != null) { t.end = Date.now() + t.left; t.left = null; } else t.left = Math.max(0, t.end - Date.now()); };
 const timer = (b) => S.timers.find((t) => t.id === b.dataset.id), isDone = (t) => t.left == null && t.end <= Date.now();
 let ticking = null, audio = null, awake = null, lastBeep = 0;
-function timerSheet() {
-  sheet(`<h2>Set a timer</h2><div class="wrapchips">${[1, 3, 5, 10, 15, 20, 30, 45, 60].map((m) => `<button class="chip yellow" data-act="timerPick" data-secs="${m * 60}">${m} min</button>`).join('')}</div>
-    <form class="row" data-form="timer" style="margin:14px 0"><input type="text" inputmode="decimal" placeholder="Other minutes" aria-label="Minutes" autocomplete="off"><button class="chip" style="background:#000;color:#fff;min-height:50px">Start</button></form>
-    <p style="font-size:15px">Keep this app open to hear it. Phones silence web apps once the screen locks.</p><button class="link" style="width:100%" data-act="closeSheet">Cancel</button>`);
+let pickFor = null; // the step being edited, or null to start a timer now
+function pickTime(secs) { const el = pickFor; closeSheet(); if (el) editTimer(el, secs, true); else startTimer(secs, current()?.name || 'Timer', route[1]); }
+function timerSheet(el) {
+  pickFor = el;
+  sheet(`<h2>${el ? `Timer for step ${[...el.parentNode.children].indexOf(el) + 1}` : 'Set a timer'}</h2><div class="wrapchips">${[1, 3, 5, 10, 15, 20, 30, 45, 60].map((m) => `<button class="chip yellow" data-act="timerPick" data-secs="${m * 60}">${m} min</button>`).join('')}</div>
+    <form class="row" data-form="timer" style="margin:14px 0"><input type="text" inputmode="decimal" placeholder="Other minutes" aria-label="Minutes" autocomplete="off"><button class="chip" style="background:#000;color:#fff;min-height:50px">${el ? 'Add' : 'Start'}</button></form>
+    <p style="font-size:15px">${el ? 'It shows up as a Start button in this step when you cook.' : 'Keep this app open to hear it. Phones silence web apps once the screen locks.'}</p><button class="link" style="width:100%" data-act="closeSheet">Cancel</button>`);
 }
-function startTimer(secs, label, recipe) {
-  S.timers.push({ id: uid(), label, recipe: recipe || '', end: Date.now() + secs * 1000, left: null });
+function startTimer(secs, label, recipe, step) {
+  S.timers.push({ id: uid(), label, secs, step, recipe: recipe || '', end: Date.now() + secs * 1000, left: null });
   wakeAudio(); toast('Timer started. Keep the app open to hear it.'); timersChanged();
 }
 function timersChanged() { saveState(); drawTimers(); }
@@ -398,6 +450,11 @@ function tickTimers() {
     const b = $('b', el); if (b.textContent !== text) b.textContent = text;
     if (done !== el.classList.contains('done')) { el.classList.toggle('done', done); if (done) { t.rang ??= Date.now(); el.setAttribute('role', 'alert'); keepAwake(); } }
     if (!done) t.rang = undefined; else if (Date.now() - t.rang < 60000) ring = true;
+  }
+  // The button inside the step counts down too.
+  for (const b of document.querySelectorAll('[data-act=timerStart]')) {
+    const t = chipTimer(b), s = !t ? 'idle' : isDone(t) ? 'done' : t.left != null ? 'paused' : 'on', html = { idle: () => ic('clock') + 'Start ' + spell(+b.dataset.secs), done: () => ic('check') + 'Done', paused: () => ic('play') + clock(t.left), on: () => ic('pause') + clock(t.end - Date.now()) }[s]();
+    if (b.dataset.html !== html) { b.innerHTML = html; b.dataset.html = html; b.dataset.s = s; }
   }
   if (ring && Date.now() - lastBeep > 1500) { lastBeep = Date.now(); beep(); }
 }
@@ -486,7 +543,7 @@ async function restore(file) {
   const photos = [...new Set(take.flatMap(photoIds))].map((id) => d.photos.get(id));
   const gone = take.flatMap((r) => (recipes.has(r.id) ? photoIds(recipes.get(r.id)).filter((id) => !photoIds(r).includes(id)) : []));
   const before = structuredClone(S);
-  S.have = [...new Set([...S.have, ...d.have])];
+  d.have.forEach(addHave);
   if (!S.list.ids.length && !S.list.extra.length) S.list = d.list;
   try {
     await write((t) => { photos.forEach((p) => t.photos.put(p)); gone.forEach((id) => t.photos.delete(id)); drop.forEach((r) => t.recipes.delete(r.id)); take.forEach((r) => t.recipes.put(r)); saveState(t); });
@@ -511,7 +568,7 @@ const ACT = {
   useCover: async (b) => { const r = current(), m = r.made.find((x) => x.id === b.dataset.id); closeSheet(); await update({ ...r, photo: m.photo }); },
   unmake: async (b) => { const r = current(), m = r.made.find((x) => x.id === b.dataset.id); closeSheet(); if (await confirmSheet('Remove this day?', `${short(m.date)} comes off this recipe${m.photo && m.photo !== r.photo ? ', along with its photo' : ''}.`, 'Remove')) await update({ ...r, made: r.made.filter((x) => x !== m) }); },
   shopThis: () => { if (!S.list.ids.includes(route[1])) setList([...S.list.ids, route[1]]); go('list'); },
-  haveAdd: (b) => { ui.quick = true; S.have.push(b.dataset.v); saveState(); render(true); },
+  haveAdd: (b) => { ui.quick = true; addHave(b.dataset.v); saveState(); render(true); },
   haveDrop: (b) => { S.have.splice(+b.dataset.i, 1); saveState(); render(true); },
   haveClear: async () => { if (await confirmSheet('Clear what you have?', 'This empties your ingredients. Recipes stay.', 'Clear')) { S.have = []; saveState(); render(true); } },
   needShop: (b) => { const id = b.dataset.id, on = S.list.ids.includes(id); setList(on ? S.list.ids.filter((x) => x !== id) : [...S.list.ids, id]); toast(on ? 'Taken off your shopping list' : 'What you need is on your shopping list'); render(true); },
@@ -526,11 +583,23 @@ const ACT = {
     if (navigator.share) { try { await navigator.share({ text: left }); return; } catch (e) { if (e.name === 'AbortError') return; } }
     try { await navigator.clipboard.writeText(left); toast('List copied'); } catch { toast('The list could not be copied.'); }
   },
-  rowAdd: (b) => { const box = $(`[data-rows=${b.dataset.v}]`), empty = [...box.querySelectorAll('textarea')].find((t) => !t.value.trim()); if (empty) return empty.focus(); box.insertAdjacentHTML('beforeend', rowHtml(b.dataset.v, '')); $('textarea', box.lastElementChild).focus(); syncRows(box); },
-  rowDrop: (b) => { const box = b.closest('.rows'), row = b.parentNode; if (box.children.length > 1) row.remove(); else $('textarea', row).value = ''; syncRows(box); },
-  timerStart: (b) => startTimer(+b.dataset.secs, b.dataset.label, route[1]), timerSheet,
-  timerPick: (b) => { closeSheet(); startTimer(+b.dataset.secs, current()?.name || 'Timer', route[1]); },
-  timerPause: (b) => { const t = timer(b); if (t.left != null) { t.end = Date.now() + t.left; t.left = null; } else t.left = Math.max(0, t.end - Date.now()); timersChanged(); },
+  useGuess: (b) => {
+    const box = b.parentNode, el = box.closest('.item'), n = b.dataset.v, t = el ? rowText(el) : $('input[data-guess]', box.previousElementSibling); box.innerHTML = '';
+    if (t.id === 'have') { addHave(n); saveState(); return render(true); }
+    const x = Kitchen.split(t.value), amt = el ? rowAmt(el) : $('#addAmt'); if (x.amount && !amt.value.trim()) amt.value = x.amount;
+    t.value = n; t.focus(); t.setSelectionRange(n.length, n.length); if (el) syncRows(el.parentNode);
+  },
+  rowAdd: (b) => { const box = $(`[data-rows=${b.dataset.v}]`), empty = [...box.children].find(rowEmpty); if (empty) return rowFocus(empty); box.insertAdjacentHTML('beforeend', rowHtml(b.dataset.v, '')); rowFocus(box.lastElementChild); syncRows(box); },
+  rowDrop: (b) => { const el = b.closest('.item'), box = el.parentNode; if (box.children.length > 1) el.remove(); else el.outerHTML = rowHtml(box.dataset.rows, ''); syncRows(box); },
+  stepTimerOff: (b) => editTimer(b.closest('.item'), +b.dataset.secs, false),
+  timerStart: (b) => {
+    const t = chipTimer(b); if (!t) return startTimer(+b.dataset.secs, b.dataset.label, route[1], +b.dataset.step);
+    if (isDone(t)) S.timers = S.timers.filter((x) => x !== t); else pauseTimer(t);
+    timersChanged();
+  },
+  timerSheet: (b) => timerSheet(b.closest('.item')),
+  timerPick: (b) => pickTime(+b.dataset.secs),
+  timerPause: (b) => { pauseTimer(timer(b)); timersChanged(); },
   timerMore: (b) => { const t = timer(b); if (t.left != null) t.left += 60000; else t.end = Math.max(t.end, Date.now()) + 60000; timersChanged(); },
   timerStop: (b) => { S.timers = S.timers.filter((t) => t.id !== b.dataset.id); timersChanged(); },
   section: (b) => { formState.v.section = b.dataset.v; formState.dirty = true; b.parentNode.querySelectorAll('.chip').forEach((c) => c.setAttribute('aria-pressed', c === b)); saveDraft(); },
@@ -550,26 +619,46 @@ document.addEventListener('submit', (e) => {
   e.preventDefault(); const f = e.target;
   if (f.dataset.form === 'recipe') return submitRecipe($('button.red', f));
   if (f.dataset.form === 'made') return saveMade();
+  if (f.dataset.form === 'addLine') {
+    const old = current(), I = ui.side === 'I', k = I ? 'ingredients' : 'steps', text = $('#addLine').value, amt = I ? $('#addAmt').value.trim() : '';
+    if (amt && !text.trim()) return $('#addLine').focus();
+    const add = amt ? [Kitchen.join(amt, text)] : lines(text, !I).map((l) => { if (!I) return l; const x = Kitchen.split(l); return Kitchen.join(x.amount, x.name); });
+    if (add.length) update({ ...old, [k]: [...old[k], ...add] }).then((ok) => { if (ok) $(I ? '#addAmt' : '#addLine')?.focus({ preventScroll: true }); });
+    return;
+  }
   const input = $('input', f), v = input.value.trim(); if (!v) return;
-  if (f.dataset.form === 'timer') { const m = Number(v); if (!(m > 0 && m <= 600)) return toast('Type a number of minutes.'); closeSheet(); return startTimer(Math.round(m * 60), current()?.name || 'Timer', route[1]); }
-  if (f.dataset.form === 'addLine') { const old = current(), k = ui.side === 'I' ? 'ingredients' : 'steps', add = lines(v, k === 'steps'); if (add.length) update({ ...old, [k]: [...old[k], ...add] }).then((ok) => { if (ok) $('#addLine')?.focus({ preventScroll: true }); }); return; }
+  if (f.dataset.form === 'timer') { const m = Number(v); if (!(m > 0 && m <= 600)) return toast('Type a number of minutes.'); return pickTime(Math.max(1, Math.round(m * 60))); }
   if (f.dataset.form === 'link') { const m = v.match(/#\/s\/([\w-]+)/); return m ? go('s/' + m[1]) : toast('That is not a shared recipe link.'); }
-  if (f.dataset.form === 'have') { for (const x of v.toLowerCase().split(/[,\n]+/).map((s) => s.trim()).filter(Boolean)) if (!S.have.includes(x)) S.have.push(x); }
+  if (f.dataset.form === 'have') { for (const x of v.toLowerCase().split(/[,\n]+/).map((s) => s.trim()).filter(Boolean)) addHave(x); }
   else S.list.extra.push({ id: uid(), text: v });
   saveState(); render(true); $('#' + input.id).focus();
 });
 document.addEventListener('keydown', (e) => {
-  const t = e.target; if (e.key !== 'Backspace' || !t.dataset?.row || t.value) return;
-  const box = t.closest('.rows'), prev = t.parentNode.previousElementSibling; if (!prev) return;
-  e.preventDefault(); const p = $('textarea', prev); p.focus(); p.setSelectionRange(p.value.length, p.value.length); t.parentNode.remove(); syncRows(box);
+  const t = e.target, el = t.closest?.('.item');
+  if (e.key === 'Enter' && t.id === 'addAmt') { e.preventDefault(); return $('#addLine').focus(); }
+  if (!el || !(t.dataset.row || 'amt' in t.dataset)) return;
+  if (e.key === 'Enter' && 'amt' in t.dataset) { e.preventDefault(); return rowText(el).focus(); }
+  if (e.key !== 'Backspace' || t.value) return;
+  if (!rowEmpty(el)) { if (t.dataset.row) { e.preventDefault(); rowAmt(el).focus(); } return; }
+  const box = el.parentNode, prev = el.previousElementSibling; if (!prev) return;
+  e.preventDefault(); const p = rowText(prev); p.focus(); p.setSelectionRange(p.value.length, p.value.length); el.remove(); syncRows(box);
+});
+// A list pasted into the small amount box still becomes rows.
+document.addEventListener('paste', (e) => {
+  const t = e.target, text = e.clipboardData?.getData('text') || ''; if (!t.dataset || !('amt' in t.dataset) || !/\n/.test(text.trim())) return;
+  e.preventDefault(); const n = rowText(t.closest('.item')); n.value = text + (n.value ? '\n' + n.value : ''); rowInput(n, 'insertFromPaste');
+});
+document.addEventListener('focusout', (e) => { const el = e.target.dataset?.row === 'ingredients' && e.target.closest('.item'); if (el && el.isConnected && formState && !rowAmt(el).value) { const was = rowText(el).value; rowSplit(el); if (was !== rowText(el).value) syncRows(el.parentNode); } 
 });
 document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.id === 'q') { ui.q = t.value; $('#cards').innerHTML = cards(); }
-  else if (t.dataset.row) rowInput(t, e.inputType);
+  else if (t.dataset.row || 'amt' in t.dataset) rowInput(t, e.inputType);
   else if (t.closest('[data-form=recipe]')) formInput(t);
   else if (t.closest('[data-form=made]') && madeState && t.name) madeState[t.name] = t.value;
+  if (t.isConnected && 'guess' in t.dataset) guess(t); else clearGuesses();
 });
+document.addEventListener('focusin', (e) => { guessNames = null; const t = e.target; clearGuesses(t.closest('.guesses') || ('guess' in t.dataset ? guessBox(t) : null)); });
 document.addEventListener('change', async (e) => {
   const t = e.target, kind = t.dataset.file; if (!kind) return;
   if (kind === 'restore') { const f = t.files[0]; t.value = ''; if (f) restore(f); return; }
