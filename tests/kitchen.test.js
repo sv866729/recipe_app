@@ -24,6 +24,7 @@ test('knows when two names mean the same thing', () => {
   assert.ok(s('onion', 'red onions')); assert.ok(s('yellow onion', 'onion')); assert.ok(s('eggs', 'large egg'));
   assert.ok(s('cheddar cheese', 'cheddar')); assert.ok(s('chicken', 'chicken breasts')); assert.ok(s('tomatoes', 'tomato'));
   assert.ok(!s('butter', 'peanut butter')); assert.ok(!s('milk', 'coconut milk')); assert.ok(!s('chicken', 'chicken broth'));
+  assert.ok(!s('hot sauce', 'soy sauce')); assert.ok(!s('tomato', 'tomato sauce')); assert.ok(s('soy sauce', 'low sodium soy sauce'));
   assert.ok(!s('pepper', 'bell peppers')); assert.ok(!s('potato', 'sweet potatoes')); assert.ok(!s('cheese', 'cream cheese'));
 });
 test('works out what a recipe still needs', () => {
@@ -39,5 +40,15 @@ test('adds up a shopping list', () => {
   assert.equal(by.garlic.text, '5 cloves garlic'); assert.ok(by.garlic.atHome); assert.ok(!by.onion.atHome);
   assert.equal(by.parmesan.text, '3/4 cup parmesan');
   assert.equal(by['canned tomato'].text, '2 cans tomatoes'); assert.equal(by.tomato.text, '1 tomato');
+  assert.equal(K.shopping([{ name: 'X', ingredients: ['2 tbsp hot sauce'] }], ['soy sauce'])[0].aisle, 'Pantry');
   assert.equal(by['chicken broth'].aisle, 'Pantry'); assert.equal(by.steak.aisle, 'Meat and fish'); assert.equal(by.cilantro.text, 'Cilantro');
+});
+test('finds the times in a step', () => {
+  assert.deepEqual(K.times('Simmer 15 to 20 minutes, then rest 5 min.'), [900, 300]);
+  assert.deepEqual(K.times('Bake 1 hour 15 minutes at 350°F'), [4500]);
+  assert.deepEqual(K.times('Bake 1 1/2 hours'), [5400]);
+  assert.deepEqual(K.times('Stir for 30 seconds. Let it sit for a minute.'), [30, 60]);
+  assert.deepEqual(K.times('Boil 10-minute rice'), [600]);
+  assert.deepEqual(K.times('Cook 3 minutes a side, 3 minutes more'), [180]);
+  assert.deepEqual(K.times('Add 2 medium onions, 1/4 cup milk and 3 more. Heat to 425°F. Use a small pan.'), []);
 });

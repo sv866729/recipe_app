@@ -22,7 +22,7 @@ const write = (fn) => new Promise((ok, no) => {
 });
 
 const recipes = new Map(), thumbs = new Map();
-let S = { have: [], list: { ids: [], got: {}, out: {}, extra: [] }, backup: { last: null, asked: null, changed: 0 }, started: false, tipOff: false };
+let S = { have: [], list: { ids: [], got: {}, out: {}, extra: [] }, backup: { last: null, asked: null, changed: 0 }, started: false, tipOff: false, timers: [] };
 const ui = { cat: 'All', q: '', side: 'I', ticks: {}, pick: null, scroll: {}, quick: false };
 let route = [''], formState = null, fullUrl = null, shareLink = null, shared = null, backupFile = null, seq = 0;
 
@@ -47,7 +47,8 @@ const ICON = {
   book: '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11"/>', fridge: '<rect x="6" y="3" width="12" height="18" rx="2"/><path d="M6 10h12M9 6v1.5M9 13v3"/>',
   cart: '<path d="M3 4h3l2 11h10l2-8H7"/><circle cx="9" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/>', plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7"/>', cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', save: '<path d="M12 4v11M8 11l4 4 4-4M5 19h14"/>', left: '<path d="M15 5l-7 7 7 7"/>',
-  edit: '<path d="M4 20l1-5L16 4l4 4L9 19z"/>', share: '<path d="M12 15V4M8 7l4-4 4 4M6 11H5v9h14v-9h-1"/>', heart: '<path d="M12 20s-8-5-8-11a4.4 4.4 0 0 1 8-2.6A4.4 4.4 0 0 1 20 9c0 6-8 11-8 11z"/>',
+  edit: '<path d="M4 20l1-5L16 4l4 4L9 19z"/>', share: '<path d="M12 15V4M8 7l4-4 4 4M6 11H5v9h14v-9h-1"/>', clock: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>', pause: '<path d="M9 6v12M15 6v12"/>', play: '<path d="M8 5l11 7-11 7z"/>',
+  heart: '<path d="M12 20s-8-5-8-11a4.4 4.4 0 0 1 8-2.6A4.4 4.4 0 0 1 20 9c0 6-8 11-8 11z"/>',
 };
 const ic = (n, c = '') => `<svg viewBox="0 0 24 24" aria-hidden="true"${c && ` class="${c}"`}>${ICON[n]}</svg>`;
 const sq = (label, icon, act, c = '', extra = '') => `<button type="button" class="sq ${c}" data-act="${act}" aria-label="${label}" ${extra}>${ic(icon)}</button>`;
@@ -127,6 +128,7 @@ function render(keep) {
   scrollTo(0, keep === true ? y : (ui.scroll[location.hash] && keep === 'back' ? ui.scroll[location.hash] : 0));
   if (name === 'r') { loadFull(recipes.get(id)); if (isPhone) prepareLink(recipes.get(id)); }
   if (name === 'backup') prepareBackup();
+  if (name === 'add' || name === 'edit') document.querySelectorAll('.rows').forEach((b) => syncRows(b, false));
 }
 function drawNav(name) {
   const n = $('#nav');
@@ -157,7 +159,7 @@ function cards() {
 function recipePage(id) {
   const r = recipes.get(id), p = cover(r), I = ui.side === 'I', done = ui.ticks[id + ui.side] || new Set();
   const tools = `<div class="tools">${sq('Back', 'left', 'back')}${isPhone && navigator.share ? sq('Share recipe', 'share', 'shareRecipe') : ''}${sq(r.fav ? 'Remove from favorites' : 'Add to favorites', 'heart', 'fav', r.fav ? 'fillheart' : '')}${sq('Edit recipe', 'edit', 'edit')}</div>`;
-  const lines = (I ? r.ingredients : r.steps).map((t, i) => `<button class="line ${done.has(i) ? 'done' : ''}" data-act="tick" data-i="${i}" aria-pressed="${done.has(i)}">${I ? `<i>${ic('check')}</i>` : `<b class="n">${i + 1}</b>`}<span>${esc(t)}</span></button>`).join('');
+  const lines = (I ? r.ingredients : r.steps).map((t, i) => `<button class="line ${done.has(i) ? 'done' : ''}" data-act="tick" data-i="${i}" aria-pressed="${done.has(i)}">${I ? `<i>${ic('check')}</i>` : `<b class="n">${i + 1}</b>`}<span>${esc(t)}</span></button>${I ? '' : stepTimers(r, t, i)}`).join('');
   return `<div class="recipe"><div>
     ${p ? `<div class="hero"><img id="full" src="${fullUrl?.id === p ? fullUrl.url : photoUrl(p)}" alt="Photo of ${esc(r.name)}">${tools}</div>
     <div class="name ${color(r)}"><h1>${esc(r.name)}</h1>${facts(r) ? `<p>${facts(r)}</p>` : ''}</div>` : poster(r, tools)}
@@ -165,6 +167,8 @@ function recipePage(id) {
     </div><div class="wrap">
     <div class="seg"><button data-act="side" data-v="I" aria-pressed="${I}">Ingredients</button><button data-act="side" data-v="S" aria-pressed="${!I}">Steps</button></div>
     ${lines || `<p style="padding:16px 0">No ${I ? 'ingredients' : 'steps'} written down yet.</p>`}
+    <form class="row addline" data-form="addLine"><input id="addLine" type="text" placeholder="${I ? 'Add an ingredient' : 'Add a step'}" aria-label="${I ? 'Add an ingredient' : 'Add a step'}" autocomplete="off" enterkeyhint="done"><button class="sq" aria-label="Add">${ic('plus')}</button></form>
+    ${I ? '' : `<button class="btn" style="width:calc(100% - 5px);margin-top:14px" data-act="timerSheet">${ic('clock')}Set a timer</button>`}
     <h2>${r.made.length ? `Made ${r.made.length} time${r.made.length > 1 ? 's' : ''}` : 'Not made yet'}</h2>
     ${r.made.length ? `<div class="log">${r.made.map((m) => `<button data-act="log" data-id="${esc(m.id)}" aria-label="Made ${short(m.date)}">${pic(m.photo) || `<span class="none">${ic('cam')}</span>`}${short(m.date)}</button>`).join('')}</div>` : ''}
     <div class="acts"><button class="btn red" data-act="made">${ic('cam')}I made this</button>${p && p !== id ? '' : `<label class="btn">${p ? 'Use my own photo' : 'Add a photo'}<input class="sr" type="file" accept="image/*" data-file="cover"></label>`}<button class="btn blue" data-act="shopThis">${ic('cart')}${S.list.ids.includes(id) ? 'On your shopping list' : 'Shop for this'}</button></div>
@@ -232,7 +236,10 @@ function poster(r, top) {
 
 function havePage() {
   const names = [...new Set([...recipes.values()].flatMap((r) => r.ingredients.map((l) => Kitchen.parse(l).name.toLowerCase())))].filter((n) => n && n.length < 40).sort();
-  const quick = Object.entries(COMMON).map(([g, items]) => { const left = items.filter((i) => !S.have.includes(i)); return left.length ? `<h3>${g}</h3><div class="wrapchips">${left.map((i) => `<button class="chip" data-act="haveAdd" data-v="${i}">${ic('plus')}${i}</button>`).join('')}</div>` : ''; }).join('');
+  // Ingredients from her own recipes that the everyday lists don't already cover.
+  const known = Object.values(COMMON).flat().map(Kitchen.tokens), mine = new Map();
+  for (const r of recipes.values()) if (r.updated) for (const l of r.ingredients) { const it = Kitchen.parse(l); if (it.key && it.name.length < 40 && !mine.has(it.key) && !Kitchen.isStaple(it) && !known.some((t) => Kitchen.same(t, it.tokens))) mine.set(it.key, it.name.toLowerCase()); }
+  const quick = Object.entries({ ...(mine.size && { 'From your recipes': [...mine.values()].sort() }), ...COMMON }).map(([g, items]) => { const left = items.filter((i) => !S.have.includes(i)); return left.length ? `<h3>${g}</h3><div class="wrapchips">${left.map((i) => `<button class="chip" data-act="haveAdd" data-v="${esc(i)}">${ic('plus')}${esc(i)}</button>`).join('')}</div>` : ''; }).join('');
   const found = [...recipes.values()].map((r) => ({ r, ...Kitchen.match(r, S.have) })).filter((f) => f.hit.length).sort((a, b) => a.need.length - b.need.length || b.hit.length - a.hit.length || a.r.name.localeCompare(b.r.name));
   return `<div class="head blue"><h1>What can I make?</h1></div>
     <div class="panel"><form class="row" data-form="have"><input id="have" type="text" list="known" placeholder="Type an ingredient" aria-label="Add an ingredient you have" autocomplete="off" autocapitalize="none" enterkeyhint="done"><button class="chip" style="background:#000;color:#fff;min-height:50px;padding:0 20px">Add</button></form><datalist id="known">${names.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
@@ -270,7 +277,8 @@ const lines = (s, numbered) => s.split(/\r?\n/).map((l) => l.trim().replace(/^[-
 function formPage(id) {
   if (!formState || formState.id !== (id || null)) {
     const r = id && recipes.get(id), d = S.draft && S.draft.id === (id || null) ? S.draft.v : null;
-    formState = { id: id || null, photo: null, removed: false, dirty: !!d, v: d || { name: r?.name || '', section: r?.section || 'Dinner', serves: r?.serves || '', time: r?.time || '', ingredients: r?.ingredients.join('\n') || '', steps: r?.steps.join('\n') || '', note: r?.note || '' } };
+    formState = { id: id || null, photo: null, removed: false, dirty: !!d, v: d || { name: r?.name || '', section: r?.section || 'Dinner', serves: r?.serves || '', time: r?.time || '', ingredients: [...(r?.ingredients || [])], steps: [...(r?.steps || [])], note: r?.note || '' } };
+    for (const k of ['ingredients', 'steps']) { const v = formState.v; if (typeof v[k] === 'string') v[k] = lines(v[k]); if (!v[k].length) v[k] = k === 'steps' ? ['', ''] : ['', '', '']; }
     if (d) setTimeout(toast, 50, 'Your unfinished recipe is still here.');
   }
   const F = formState, v = F.v, src = F.photo ? thumbs.get(F.photo.id) : !F.removed && id && photoUrl(cover(recipes.get(id)));
@@ -282,10 +290,35 @@ function formPage(id) {
     ${f('name', 'Name', 'Grandma\'s chili')}
     <fieldset><legend>Section</legend><div class="wrapchips">${Object.entries(SECTIONS).map(([s, c]) => `<button type="button" class="chip ${c}" data-act="section" data-v="${s}" aria-pressed="${s === v.section}">${s}</button>`).join('')}</div></fieldset>
     <div class="two">${f('serves', 'Serves', '4')}${f('time', 'Time', '30 min')}</div>
-    ${f('ingredients', 'Ingredients', '1 lb ground beef&#10;2 onions, chopped', 7, 'One per line. You can paste a whole list.')}
-    ${f('steps', 'Steps', 'Brown the beef.&#10;Add the onions.', 6, 'One per line.')}
+    ${rowList('ingredients', 'Ingredients', 'Add ingredient')}
+    ${rowList('steps', 'Steps', 'Add step')}
     ${f('note', 'Next time', 'More garlic', 2)}
     <button class="btn red">Save recipe</button>${id ? '<button type="button" class="link" data-act="delete">Delete recipe</button>' : ''}</form>`;
+}
+const HINTS = { ingredients: ['1 lb ground beef', '2 onions, chopped', '1 can tomatoes'], steps: ['Brown the beef for 8 minutes', 'Add the onions'] };
+const rowHtml = (k, text) => `<div class="item"><textarea rows="1" data-row="${k}" enterkeyhint="next">${esc(text)}</textarea><button type="button" data-act="rowDrop">${ic('x')}</button></div>`;
+const rowList = (k, title, add) => `<fieldset><legend>${title}</legend><div class="rows ${k}" data-rows="${k}">${formState.v[k].map((t) => rowHtml(k, t)).join('')}</div><button type="button" class="btn slim" data-act="rowAdd" data-v="${k}">${ic('plus')}${add}</button></fieldset>`;
+const grow = (t) => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; };
+// Keep numbering, hints and the saved draft in step with the rows on screen.
+function syncRows(box, typed = true) {
+  const k = box.dataset.rows, all = [...box.querySelectorAll('textarea')], what = k === 'steps' ? 'Step' : 'Ingredient';
+  all.forEach((t, i) => { t.placeholder = all.every((x) => !x.value) ? HINTS[k][i] || '' : ''; t.setAttribute('aria-label', `${what} ${i + 1}`); t.nextElementSibling.setAttribute('aria-label', `Remove ${what.toLowerCase()} ${i + 1}`); grow(t); });
+  if (typed) { formState.v[k] = all.map((t) => t.value); formState.dirty = true; saveDraft(); }
+}
+function rowInput(t, how) {
+  const box = t.closest('.rows'), k = t.dataset.row;
+  if (t.value.includes('\n')) {
+    // Enter starts the next row. A pasted list becomes one row per item.
+    const enter = /^insert(LineBreak|Paragraph|Text)$/.test(how || ''), parts = enter ? t.value.split('\n') : lines(t.value, k === 'steps');
+    if (!parts.some((p) => p.trim())) t.value = '';
+    else {
+      t.value = parts[0].trim(); let at = t.parentNode;
+      for (const p of parts.slice(1)) { at.insertAdjacentHTML('afterend', rowHtml(k, p.trim())); at = at.nextElementSibling; }
+      const next = $('textarea', at); next.focus(); if (enter) next.setSelectionRange(0, 0); else next.setSelectionRange(next.value.length, next.value.length);
+      const blank = enter && !next.value && at.nextElementSibling; if (blank && !$('textarea', blank).value) blank.remove(); // use up a spare empty row
+    }
+  }
+  syncRows(box);
 }
 let draftTimer;
 function formInput(el) {
@@ -293,14 +326,14 @@ function formInput(el) {
   formState.v[el.name] = el.value; formState.dirty = true; saveDraft();
 }
 // If the phone closes the app, say while the camera is open, the typing is still there afterwards.
-function saveDraft() { clearTimeout(draftTimer); draftTimer = setTimeout(() => { if (formState) { S.draft = { id: formState.id, v: { ...formState.v } }; saveState(); } }, 300); }
+function saveDraft() { clearTimeout(draftTimer); draftTimer = setTimeout(() => { if (formState) { S.draft = { id: formState.id, v: structuredClone(formState.v) }; saveState(); } }, 300); }
 function endForm() { clearTimeout(draftTimer); if (formState?.photo && !recipes.get(formState.id)?.photo?.includes(formState.photo.id)) dropThumb(formState.photo.id); formState = null; delete S.draft; }
 async function submitRecipe(btn) {
   const F = formState, v = F.v, name = v.name.trim(), err = $('#formErr');
   if (!name) { err.textContent = 'Give the recipe a name first.'; err.hidden = false; $('[name=name]').focus(); return; }
   btn.disabled = true;
   const old = F.id && recipes.get(F.id);
-  const r = { ...(old || { id: uid(), fav: false, photo: null, made: [], created: Date.now() }), name, section: v.section, serves: v.serves.trim(), time: v.time.trim(), ingredients: lines(v.ingredients), steps: lines(v.steps, true), note: v.note.trim() };
+  const r = { ...(old || { id: uid(), fav: false, photo: null, made: [], created: Date.now() }), name, section: v.section, serves: v.serves.trim(), time: v.time.trim(), ingredients: lines(v.ingredients.join('\n')), steps: lines(v.steps.join('\n'), true), note: v.note.trim() };
   if (F.photo) r.photo = F.photo.id;
   clearTimeout(draftTimer); const draft = S.draft; delete S.draft;
   try { await saveRecipe(r, F.photo ? [F.photo] : []); } catch (e) { S.draft = draft; btn.disabled = false; return failed(e); }
@@ -332,6 +365,61 @@ async function logSheet(r, id) {
     ${url && r.photo !== m.photo ? `<button class="btn yellow" data-act="useCover" data-id="${esc(id)}">Use as the main photo</button>` : ''}<button class="btn" data-act="closeSheet">Close</button><button class="link" data-act="unmake" data-id="${esc(id)}">Remove this day</button></div>`);
   if (url) $('#dlg').addEventListener('close', () => URL.revokeObjectURL(url), { once: true });
 }
+
+/* ---------- timers ---------- */
+const clock = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, p = (n) => String(n).padStart(2, '0'); return (h ? h + ':' + p(m) : m) + ':' + p(s % 60); };
+const spell = (s) => (s < 60 ? s + ' sec' : [Math.floor(s / 3600) && Math.floor(s / 3600) + ' hr', Math.floor(s / 60) % 60 && Math.floor(s / 60) % 60 + ' min', s % 60 && s % 60 + ' sec'].filter(Boolean).join(' '));
+const stepTimers = (r, text, i) => { const T = Kitchen.times(text); return T.length ? `<div class="steptimes">${T.map((s) => `<button class="chip yellow" data-act="timerStart" data-secs="${s}" data-label="${esc(r.name)}, step ${i + 1}">${ic('clock')}Start ${spell(s)}</button>`).join('')}</div>` : ''; };
+const timer = (b) => S.timers.find((t) => t.id === b.dataset.id), isDone = (t) => t.left == null && t.end <= Date.now();
+let ticking = null, audio = null, awake = null, lastBeep = 0;
+function timerSheet() {
+  sheet(`<h2>Set a timer</h2><div class="wrapchips">${[1, 3, 5, 10, 15, 20, 30, 45, 60].map((m) => `<button class="chip yellow" data-act="timerPick" data-secs="${m * 60}">${m} min</button>`).join('')}</div>
+    <form class="row" data-form="timer" style="margin:14px 0"><input type="text" inputmode="decimal" placeholder="Other minutes" aria-label="Minutes" autocomplete="off"><button class="chip" style="background:#000;color:#fff;min-height:50px">Start</button></form>
+    <p style="font-size:15px">Keep this app open to hear it. Phones silence web apps once the screen locks.</p><button class="link" style="width:100%" data-act="closeSheet">Cancel</button>`);
+}
+function startTimer(secs, label, recipe) {
+  S.timers.push({ id: uid(), label, recipe: recipe || '', end: Date.now() + secs * 1000, left: null });
+  wakeAudio(); toast('Timer started. Keep the app open to hear it.'); timersChanged();
+}
+function timersChanged() { saveState(); drawTimers(); }
+function drawTimers() {
+  const box = $('#timers'), T = S.timers;
+  box.innerHTML = T.map((t) => `<div class="timer" data-id="${esc(t.id)}"><a href="#/${recipes.has(t.recipe) ? 'r/' + esc(t.recipe) : ''}"><b></b><span>${esc(t.label)}</span></a>
+    <button data-act="timerPause" data-id="${esc(t.id)}" class="run" aria-label="${t.left != null ? 'Carry on' : 'Pause'}">${ic(t.left != null ? 'play' : 'pause')}</button><button data-act="timerMore" data-id="${esc(t.id)}" aria-label="Add a minute">+1</button><button data-act="timerStop" data-id="${esc(t.id)}" aria-label="Stop timer">${ic('x')}</button></div>`).join('');
+  document.documentElement.style.setProperty('--timers', box.offsetHeight + 'px');
+  clearInterval(ticking); ticking = T.length ? setInterval(tickTimers, 250) : null;
+  tickTimers(); keepAwake();
+}
+function tickTimers() {
+  let ring = false;
+  for (const t of S.timers) {
+    const el = $(`.timer[data-id="${t.id}"]`), done = isDone(t); if (!el) continue;
+    const late = Date.now() - t.end, text = done ? (late > 60000 ? `Done ${spell(Math.floor(late / 60000) * 60)} ago` : 'Done') : clock(t.left ?? t.end - Date.now());
+    const b = $('b', el); if (b.textContent !== text) b.textContent = text;
+    if (done !== el.classList.contains('done')) { el.classList.toggle('done', done); if (done) { t.rang ??= Date.now(); el.setAttribute('role', 'alert'); keepAwake(); } }
+    if (!done) t.rang = undefined; else if (Date.now() - t.rang < 60000) ring = true;
+  }
+  if (ring && Date.now() - lastBeep > 1500) { lastBeep = Date.now(); beep(); }
+}
+// Sound is only allowed after a tap, so it is switched on by the tap that starts the timer.
+function wakeAudio() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; audio ??= new (window.AudioContext || window.webkitAudioContext)(); if (audio.state !== 'running') audio.resume().catch(() => {}); } catch (e) { console.error(e); }
+}
+function beep() {
+  navigator.vibrate?.([200, 100, 200]);
+  if (!audio || audio.state !== 'running') return;
+  for (const at of [0, 0.22, 0.44]) {
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + at;
+    o.type = 'square'; o.frequency.value = 880; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.18);
+  }
+}
+async function keepAwake() {
+  const need = S.timers.some((t) => t.left == null && !isDone(t)) && !document.hidden;
+  if (need && !awake && navigator.wakeLock) { awake = 'asking'; try { const w = await navigator.wakeLock.request('screen'); awake = w; w.addEventListener('release', () => { if (awake === w) awake = null; }); } catch { awake = null; } } else if (!need && awake?.release) { awake.release().catch(() => {}); awake = null; }
+}
+document.addEventListener('pointerup', () => { if (S.timers.length) wakeAudio(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.timers.length) { tickTimers(); keepAwake(); } });
 
 /* ---------- backup ---------- */
 const backupDue = () => S.backup.changed > 0 && Date.now() - Math.max(S.backup.last || 0, S.backup.asked || 0) >= 30 * DAY;
@@ -438,6 +526,13 @@ const ACT = {
     if (navigator.share) { try { await navigator.share({ text: left }); return; } catch (e) { if (e.name === 'AbortError') return; } }
     try { await navigator.clipboard.writeText(left); toast('List copied'); } catch { toast('The list could not be copied.'); }
   },
+  rowAdd: (b) => { const box = $(`[data-rows=${b.dataset.v}]`), empty = [...box.querySelectorAll('textarea')].find((t) => !t.value.trim()); if (empty) return empty.focus(); box.insertAdjacentHTML('beforeend', rowHtml(b.dataset.v, '')); $('textarea', box.lastElementChild).focus(); syncRows(box); },
+  rowDrop: (b) => { const box = b.closest('.rows'), row = b.parentNode; if (box.children.length > 1) row.remove(); else $('textarea', row).value = ''; syncRows(box); },
+  timerStart: (b) => startTimer(+b.dataset.secs, b.dataset.label, route[1]), timerSheet,
+  timerPick: (b) => { closeSheet(); startTimer(+b.dataset.secs, current()?.name || 'Timer', route[1]); },
+  timerPause: (b) => { const t = timer(b); if (t.left != null) { t.end = Date.now() + t.left; t.left = null; } else t.left = Math.max(0, t.end - Date.now()); timersChanged(); },
+  timerMore: (b) => { const t = timer(b); if (t.left != null) t.left += 60000; else t.end = Math.max(t.end, Date.now()) + 60000; timersChanged(); },
+  timerStop: (b) => { S.timers = S.timers.filter((t) => t.id !== b.dataset.id); timersChanged(); },
   section: (b) => { formState.v.section = b.dataset.v; formState.dirty = true; b.parentNode.querySelectorAll('.chip').forEach((c) => c.setAttribute('aria-pressed', c === b)); saveDraft(); },
   closeForm: async () => { if (formState.dirty && !await confirmSheet('Leave without saving?', 'What you typed will be lost.', 'Leave', 'Keep editing')) return; endForm(); saveState(); back(); },
   delete: async () => {
@@ -456,14 +551,22 @@ document.addEventListener('submit', (e) => {
   if (f.dataset.form === 'recipe') return submitRecipe($('button.red', f));
   if (f.dataset.form === 'made') return saveMade();
   const input = $('input', f), v = input.value.trim(); if (!v) return;
+  if (f.dataset.form === 'timer') { const m = Number(v); if (!(m > 0 && m <= 600)) return toast('Type a number of minutes.'); closeSheet(); return startTimer(Math.round(m * 60), current()?.name || 'Timer', route[1]); }
+  if (f.dataset.form === 'addLine') { const old = current(), k = ui.side === 'I' ? 'ingredients' : 'steps', add = lines(v, k === 'steps'); if (add.length) update({ ...old, [k]: [...old[k], ...add] }).then((ok) => { if (ok) $('#addLine')?.focus({ preventScroll: true }); }); return; }
   if (f.dataset.form === 'link') { const m = v.match(/#\/s\/([\w-]+)/); return m ? go('s/' + m[1]) : toast('That is not a shared recipe link.'); }
   if (f.dataset.form === 'have') { for (const x of v.toLowerCase().split(/[,\n]+/).map((s) => s.trim()).filter(Boolean)) if (!S.have.includes(x)) S.have.push(x); }
   else S.list.extra.push({ id: uid(), text: v });
   saveState(); render(true); $('#' + input.id).focus();
 });
+document.addEventListener('keydown', (e) => {
+  const t = e.target; if (e.key !== 'Backspace' || !t.dataset?.row || t.value) return;
+  const box = t.closest('.rows'), prev = t.parentNode.previousElementSibling; if (!prev) return;
+  e.preventDefault(); const p = $('textarea', prev); p.focus(); p.setSelectionRange(p.value.length, p.value.length); t.parentNode.remove(); syncRows(box);
+});
 document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.id === 'q') { ui.q = t.value; $('#cards').innerHTML = cards(); }
+  else if (t.dataset.row) rowInput(t, e.inputType);
   else if (t.closest('[data-form=recipe]')) formInput(t);
   else if (t.closest('[data-form=made]') && madeState && t.name) madeState[t.name] = t.value;
 });
@@ -507,7 +610,7 @@ addEventListener('hashchange', () => {
   }
   history.replaceState({ top: true }, '');
   if (backupDue() && /^#?\/?$/.test(location.hash)) { ui.due = true; history.replaceState({ top: true }, '', '#/backup'); }
-  here = location.hash; render();
+  here = location.hash; render(); if (S.timers.length) drawTimers();
   navigator.storage?.persist?.().catch(() => {});
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

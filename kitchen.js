@@ -26,7 +26,8 @@ const Kitchen = (() => {
   const PAIRS = ['peanut butter', 'almond butter', 'apple butter', 'cookie butter', 'cocoa butter', 'coconut milk', 'almond milk', 'oat milk', 'soy milk',
     'condensed milk', 'evaporated milk', 'cream cheese', 'cottage cheese', 'ice cream', 'sour cream', 'coconut cream', 'bell pepper', 'chili pepper', 'cayenne pepper', 'jalapeno pepper',
     'sweet potato', 'green bean', 'green onion', 'spring onion', 'sesame oil', 'coconut oil', 'chili oil', 'truffle oil', 'brown sugar', 'powdered sugar',
-    'almond flour', 'coconut flour', 'corn flour', 'rice noodle', 'lemon juice', 'lime juice', 'coconut water', 'rose water', 'hot dog', 'graham cracker'];
+    'almond flour', 'coconut flour', 'corn flour', 'rice noodle', 'lemon juice', 'lime juice', 'coconut water', 'rose water', 'hot dog', 'graham cracker',
+    'hot sauce', 'soy sauce', 'fish sauce', 'oyster sauce', 'teriyaki sauce', 'barbecue sauce', 'bbq sauce', 'pizza sauce', 'marinara sauce', 'tomato sauce', 'worcestershire sauce', 'apple sauce', 'tomato paste', 'curry paste'];
   const STAPLES = new Set(['salt', 'pepper', 'oil', 'water', 'ice']);
 
   const singular = (w) => {
@@ -101,7 +102,7 @@ const Kitchen = (() => {
   }
 
   const AISLES = [
-    ['Pantry', /\b(broth|stock|paste|sauce|powder|dried|canned|flour|sugar|brown_sugar|powdered_sugar|honey|syrup|vinegar|oil|sesame_oil|coconut_oil|rice|pasta|spaghetti|noodle|rice_noodle|macaroni|penne|lasagna|oat|cereal|lentil|chickpea|quinoa|couscous|yeast|baking|vanilla|cinnamon|cumin|paprika|oregano|turmeric|nutmeg|curry|spice|seasoning|cocoa|chocolate|chip|nut|walnut|pecan|almond|cashew|peanut|peanut_butter|raisin|seed|cornstarch|ketchup|mustard|mayonnaise|mayo|salsa|coconut_milk|condensed_milk|evaporated_milk|jam|jelly|breadcrumb|cracker|tuna|salt|pepper|black bean|kidney bean|pinto bean)\b/],
+    ['Pantry', /\b(broth|stock|\w*paste|\w*sauce|powder|dried|canned|flour|sugar|brown_sugar|powdered_sugar|honey|syrup|vinegar|oil|sesame_oil|coconut_oil|rice|pasta|spaghetti|noodle|rice_noodle|macaroni|penne|lasagna|oat|cereal|lentil|chickpea|quinoa|couscous|yeast|baking|vanilla|cinnamon|cumin|paprika|oregano|turmeric|nutmeg|curry|spice|seasoning|cocoa|chocolate|chip|nut|walnut|pecan|almond|cashew|peanut|peanut_butter|raisin|seed|cornstarch|ketchup|mustard|mayonnaise|mayo|salsa|coconut_milk|condensed_milk|evaporated_milk|jam|jelly|breadcrumb|cracker|tuna|salt|pepper|black bean|kidney bean|pinto bean)\b/],
     ['Frozen', /\b(frozen|ice_cream|ice)\b/],
     ['Meat and fish', /\b(chicken|beef|steak|pork|bacon|sausage|ham|turkey|lamb|veal|mince|meatball|salmon|shrimp|prawn|fish|cod|tilapia|crab|scallop|pepperoni|chorizo|hot_dog|prosciutto)\b/],
     ['Dairy and eggs', /\b(milk|cream|sour_cream|cream_cheese|cottage_cheese|cheese|butter|yogurt|yoghurt|egg|parmesan|cheddar|mozzarella|feta|ricotta|buttermilk|almond_milk|oat_milk|soy_milk)\b/],
@@ -158,6 +159,20 @@ const Kitchen = (() => {
     });
   }
 
-  return { parse, tokens, same, match, shopping, amount, ORDER };
+  // Times mentioned in a step: "Simmer 15 to 20 minutes" gives one timer for 15, so there is time to check it.
+  function times(text) {
+    const N = '(\\d+\\s+\\d\\/\\d|\\d+\\/\\d+|\\d+(?:\\.\\d+)?\\s*[½⅓⅔¼¾]?|[½⅓⅔¼¾]|\\ban?\\b)', U = '(hours?|hrs?|hr|h|minutes?|mins?|min|m|seconds?|secs?|sec|s)\\b\\.?';
+    const re = new RegExp(N + '(?:\\s*(?:-|–|to|or)\\s*' + N + ')?[\\s-]*' + U + '(?:\\s*(?:and\\s+)?(\\d+)\\s*(?:minutes?|mins?|min)\\b)?', 'gi');
+    const out = [];
+    for (const m of text.matchAll(re)) {
+      if (/^an?$/i.test(m[1]) && m[3].length < 3) continue;
+      const each = { h: 3600, m: 60, s: 1 }[m[3][0].toLowerCase()], n = /^an?$/i.test(m[1]) ? 1 : number(m[1]);
+      const secs = Math.round(n * each + (each === 3600 && m[4] ? m[4] * 60 : 0));
+      if (secs >= 5 && secs <= 6 * 3600 && !out.includes(secs)) out.push(secs);
+    }
+    return out;
+  }
+
+  return { times, isStaple, parse, tokens, same, match, shopping, amount, ORDER };
 })();
 if (typeof module !== 'undefined') module.exports = Kitchen;
