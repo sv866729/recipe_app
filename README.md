@@ -6,7 +6,7 @@ A recipe app that runs in the browser and works offline. Plain HTML, CSS and Jav
 - What can I make? Type what is in the kitchen and see which recipes it covers
 - Pick recipes and get one shopping list, added up and grouped by store section
 - Share a recipe from an iPhone as a link. The recipe travels inside the link itself, without its photo or notes
-- 26 starter recipes, which can be edited or deleted
+- 26 starter recipes with photos, which can be edited or deleted
 - A monthly reminder to save a backup file
 
 ## Hosting
@@ -24,4 +24,4 @@ Recipes and photos stay in the browser's own storage on each device. Nothing is 
 - `starters.js` the starter recipes and everyday ingredients
 - `sw.js` offline support
 
-The Archivo font is under the SIL Open Font License, in `fonts/`.
+The starter photos are CC BY 2.0, credited in `photos/CREDITS.md`. The Archivo font is under the SIL Open Font License, in `fonts/`.

@@ -57,8 +57,10 @@ function ago(s) {
   return n <= 0 ? 'today' : n === 1 ? 'yesterday' : n < 14 ? n + ' days ago' : n < 60 ? Math.floor(n / 7) + ' weeks ago' : n < 730 ? Math.floor(n / 30.4) + ' months ago' : Math.floor(n / 365) + ' years ago';
 }
 const lastMade = (r) => (r.made.length ? 'Made ' + ago(r.made[0].date) : 'Not made yet');
-const cover = (r) => r.photo || r.made.find((m) => m.photo)?.photo || null;
-const pic = (id, alt = '') => (id && thumbs.has(id) ? `<img src="${thumbs.get(id)}" alt="${esc(alt)}">` : '');
+const cover = (r) => r.photo || r.made.find((m) => m.photo)?.photo || (Object.hasOwn(STARTER_PHOTOS, r.id) ? r.id : null);
+// Her own photos come from storage. The ones that came with the app are ordinary files.
+const photoUrl = (id) => thumbs.get(id) || (id && Object.hasOwn(STARTER_PHOTOS, id) ? `photos/${id.slice(8)}.jpg` : '');
+const pic = (id, alt = '') => (photoUrl(id) ? `<img src="${photoUrl(id)}" loading="lazy" alt="${esc(alt)}">` : '');
 const sorted = () => [...recipes.values()].sort((a, b) => b.created - a.created || a.name.localeCompare(b.name));
 const listed = () => S.list.ids.map((id) => recipes.get(id)).filter(Boolean);
 
@@ -157,7 +159,7 @@ function recipePage(id) {
   const tools = `<div class="tools">${sq('Back', 'left', 'back')}${isPhone && navigator.share ? sq('Share recipe', 'share', 'shareRecipe') : ''}${sq(r.fav ? 'Remove from favorites' : 'Add to favorites', 'heart', 'fav', r.fav ? 'fillheart' : '')}${sq('Edit recipe', 'edit', 'edit')}</div>`;
   const lines = (I ? r.ingredients : r.steps).map((t, i) => `<button class="line ${done.has(i) ? 'done' : ''}" data-act="tick" data-i="${i}" aria-pressed="${done.has(i)}">${I ? `<i>${ic('check')}</i>` : `<b class="n">${i + 1}</b>`}<span>${esc(t)}</span></button>`).join('');
   return `<div class="recipe"><div>
-    ${p ? `<div class="hero"><img id="full" src="${fullUrl?.id === p ? fullUrl.url : thumbs.get(p) || ''}" alt="Photo of ${esc(r.name)}">${tools}</div>
+    ${p ? `<div class="hero"><img id="full" src="${fullUrl?.id === p ? fullUrl.url : photoUrl(p)}" alt="Photo of ${esc(r.name)}">${tools}</div>
     <div class="name ${color(r)}"><h1>${esc(r.name)}</h1>${facts(r) ? `<p>${facts(r)}</p>` : ''}</div>` : poster(r, tools)}
     ${r.note ? `<div class="note ${color(r) === 'yellow' ? 'white' : 'yellow'}"><b>Next time:</b> ${esc(r.note)}</div>` : ''}
     </div><div class="wrap">
@@ -165,12 +167,13 @@ function recipePage(id) {
     ${lines || `<p style="padding:16px 0">No ${I ? 'ingredients' : 'steps'} written down yet.</p>`}
     <h2>${r.made.length ? `Made ${r.made.length} time${r.made.length > 1 ? 's' : ''}` : 'Not made yet'}</h2>
     ${r.made.length ? `<div class="log">${r.made.map((m) => `<button data-act="log" data-id="${esc(m.id)}" aria-label="Made ${short(m.date)}">${pic(m.photo) || `<span class="none">${ic('cam')}</span>`}${short(m.date)}</button>`).join('')}</div>` : ''}
-    <div class="acts"><button class="btn red" data-act="made">${ic('cam')}I made this</button>${p ? '' : `<label class="btn">Add a photo<input class="sr" type="file" accept="image/*" data-file="cover"></label>`}<button class="btn blue" data-act="shopThis">${ic('cart')}${S.list.ids.includes(id) ? 'On your shopping list' : 'Shop for this'}</button></div>
+    <div class="acts"><button class="btn red" data-act="made">${ic('cam')}I made this</button>${p && p !== id ? '' : `<label class="btn">${p ? 'Use my own photo' : 'Add a photo'}<input class="sr" type="file" accept="image/*" data-file="cover"></label>`}<button class="btn blue" data-act="shopThis">${ic('cart')}${S.list.ids.includes(id) ? 'On your shopping list' : 'Shop for this'}</button></div>
+    ${p === id ? `<p class="credit">Photo by <a href="${esc(STARTER_PHOTOS[id][1])}" target="_blank" rel="noopener">${esc(STARTER_PHOTOS[id][0])}</a>, <a href="https://creativecommons.org/licenses/by/2.0/" target="_blank" rel="noopener">CC BY 2.0</a>, resized</p>` : ''}
   </div></div>`;
 }
 async function loadFull(r) {
   const id = cover(r), n = ++seq;
-  if (!id || fullUrl?.id === id) return;
+  if (!id || id === r.id || fullUrl?.id === id) return;
   const p = await ask(store('photos').get(id)).catch(() => null);
   if (!p || n !== seq || route[0] !== 'r') return;
   const blob = new Blob([p.full], { type: p.type });
@@ -270,7 +273,7 @@ function formPage(id) {
     formState = { id: id || null, photo: null, removed: false, dirty: !!d, v: d || { name: r?.name || '', section: r?.section || 'Dinner', serves: r?.serves || '', time: r?.time || '', ingredients: r?.ingredients.join('\n') || '', steps: r?.steps.join('\n') || '', note: r?.note || '' } };
     if (d) setTimeout(toast, 50, 'Your unfinished recipe is still here.');
   }
-  const F = formState, v = F.v, src = F.photo ? thumbs.get(F.photo.id) : !F.removed && id && thumbs.get(cover(recipes.get(id)));
+  const F = formState, v = F.v, src = F.photo ? thumbs.get(F.photo.id) : !F.removed && id && photoUrl(cover(recipes.get(id)));
   const f = (k, label, ph, rows, hint) => `<label class="f"><span>${label}</span>${hint ? `<small>${hint}</small>` : ''}${rows ? `<textarea name="${k}" rows="${rows}" placeholder="${ph}">${esc(v[k])}</textarea>` : `<input type="text" name="${k}" value="${esc(v[k])}" placeholder="${ph}" autocomplete="off" maxlength="120">`}</label>`;
   return `<div class="head pink"><h1>${id ? 'Edit recipe' : 'New recipe'}</h1>${sq('Close', 'x', 'closeForm')}</div>
     <div class="pic yellow">${src ? `<img src="${src}" alt="Recipe photo">` : ''}<div class="two">${photoButtons('form')}</div></div>

@@ -1,6 +1,7 @@
 /* Works offline. Network first, so an update shows up the next time she is online. */
-const CACHE = 'recipes-v1';
-const FILES = ['./', 'index.html', 'styles.css', 'kitchen.js', 'starters.js', 'app.js', 'manifest.webmanifest', 'fonts/archivo.woff2', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
+const CACHE = 'recipes-v2';
+const FILES = ['./', 'index.html', 'styles.css', 'kitchen.js', 'starters.js', 'app.js', 'manifest.webmanifest', 'fonts/archivo.woff2', 'icons/icon-192.png', 'icons/apple-touch-icon.png',
+  ...'spaghetti-meat-sauce beef-tacos sheet-pan-chicken chicken-stir-fry garlic-butter-shrimp-pasta baked-salmon homemade-pizza meatloaf black-bean-quesadillas mac-and-cheese slow-cooker-pulled-pork fried-rice tomato-soup chicken-noodle-soup beef-chili lentil-soup fluffy-pancakes scrambled-eggs-toast overnight-oats french-toast garlic-green-beans mashed-potatoes roasted-broccoli chocolate-chip-cookies banana-bread apple-crisp'.split(' ').map((n) => `photos/${n}.jpg`)];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });

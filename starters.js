@@ -30,6 +30,36 @@ const STARTERS = [
 ['apple-crisp', 'Dessert', 'Apple crisp', '6', '1 hr', '6 apples, peeled and sliced|1 tbsp lemon juice|1 tsp cinnamon|1 cup rolled oats|1/2 cup flour|3/4 cup brown sugar|1/2 cup butter, cold', 'Heat the oven to 350°F.|Toss the apples with the lemon juice, cinnamon and 1/4 cup of the sugar in a baking dish.|Rub the butter into the oats, flour and the rest of the sugar.|Scatter it on top.|Bake 45 minutes, until bubbling and brown.'],
 ].map(([id, section, name, serves, time, ing, steps]) => ({ id: 'starter-' + id, section, name, serves, time, ingredients: ing.split('|'), steps: steps.split('|'), note: '', fav: false, photo: null, made: [], created: 0, updated: 0 }));
 
+// Photos for the starter recipes: [photographer, original]. All CC BY 2.0, resized. See photos/CREDITS.md
+const STARTER_PHOTOS = {
+  'starter-spaghetti-meat-sauce': ["Iain Cameron", "https://www.flickr.com/photos/igcameron/16731607164"],
+  'starter-beef-tacos': ["Alper Çuğun", "https://www.flickr.com/photos/alper/12188586455"],
+  'starter-sheet-pan-chicken': ["Naotake Murayama", "https://www.flickr.com/photos/naotakem/8574009864"],
+  'starter-chicken-stir-fry': ["kae71463", "https://www.flickr.com/photos/75231152@N00/6866907857"],
+  'starter-garlic-butter-shrimp-pasta': ["jeffreyw", "https://www.flickr.com/photos/jeffreyww/15389420838"],
+  'starter-baked-salmon': ["Hungry Dudes", "https://www.flickr.com/photos/twohungrydudes/5376467725"],
+  'starter-homemade-pizza': ["Joy", "https://www.flickr.com/photos/joyosity/9138383894"],
+  'starter-meatloaf': ["Kitchen Life of a Navy Wife", "https://www.flickr.com/photos/51047615@N06/8357818363/"],
+  'starter-black-bean-quesadillas': ["Krista", "https://www.flickr.com/photos/scaredykat/477850958"],
+  'starter-mac-and-cheese': ["Selena N. B. H.", "https://www.flickr.com/photos/moonlightbulb/4408234882"],
+  'starter-slow-cooker-pulled-pork': ["Joel Kramer", "https://www.flickr.com/photos/75001512@N00/9650147860"],
+  'starter-fried-rice': ["Candy Beauchamp", "https://www.flickr.com/photos/candyb/4654399883"],
+  'starter-tomato-soup': ["dirt", "https://www.flickr.com/photos/dirt/406107725"],
+  'starter-chicken-noodle-soup': ["Carol VanHook", "https://flickr.com/97651299@N00/16175473916"],
+  'starter-beef-chili': ["Scatteredmom", "https://www.flickr.com/photos/cookienotes/3981457099"],
+  'starter-lentil-soup': ["Salvatore D'Alia", "https://www.flickr.com/photos/saldalia/8252384965"],
+  'starter-fluffy-pancakes': ["Arnold Gatilao", "https://www.flickr.com/photos/arndog/6696810207"],
+  'starter-scrambled-eggs-toast': ["jules", "https://www.flickr.com/photos/stone-soup/4416334574"],
+  'starter-overnight-oats': ["Rachel Hathaway", "https://www.flickr.com/photos/rachelhathaway/6835999820"],
+  'starter-french-toast': ["Ralph Daily", "https://www.flickr.com/photos/ralphandjenny/16251867289"],
+  'starter-garlic-green-beans': ["Samson Loo", "https://www.flickr.com/photos/sql_samson/4249525812"],
+  'starter-mashed-potatoes': ["Didriks", "https://www.flickr.com/photos/dinnerseries/6378990949"],
+  'starter-roasted-broccoli': ["jules", "https://www.flickr.com/photos/stone-soup/7871176758"],
+  'starter-chocolate-chip-cookies': ["a.a.sabnis", "https://www.flickr.com/photos/aasabnis/4826207879"],
+  'starter-banana-bread': ["Sandip Bhattacharya", "https://www.flickr.com/photos/sandipb/7560813018"],
+  'starter-apple-crisp': ["Beck", "https://www.flickr.com/photos/beckayork/4022792981"],
+};
+
 const COMMON = {
   'Fruit and vegetables': ['onion', 'garlic', 'potatoes', 'carrots', 'tomatoes', 'celery', 'broccoli', 'bell pepper', 'lettuce', 'green beans', 'lemon', 'lime', 'apples', 'bananas', 'parsley', 'cilantro'],
   'Meat and fish': ['chicken breasts', 'chicken thighs', 'ground beef', 'pork shoulder', 'bacon', 'salmon', 'shrimp'],
@@ -37,4 +67,4 @@ const COMMON = {
   'Cupboard': ['flour', 'sugar', 'brown sugar', 'rice', 'spaghetti', 'macaroni', 'bread', 'corn tortillas', 'flour tortillas', 'canned tomatoes', 'black beans', 'chicken broth', 'rolled oats', 'honey', 'maple syrup', 'baking powder', 'baking soda', 'vanilla extract', 'chocolate chips'],
   'Spices': ['cinnamon', 'chili powder', 'ground cumin', 'paprika', 'garlic powder', 'dried oregano'],
 };
-if (typeof module !== 'undefined') module.exports = { STARTERS, COMMON };
+if (typeof module !== 'undefined') module.exports = { STARTERS, STARTER_PHOTOS, COMMON };
