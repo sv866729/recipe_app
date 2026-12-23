@@ -331,12 +331,12 @@ async function logSheet(r, id) {
 }
 
 /* ---------- backup ---------- */
-const backupDue = () => S.backup.changed > 0 && Date.now() - Math.max(S.backup.last || 0, S.backup.asked || 0) >= 7 * DAY;
+const backupDue = () => S.backup.changed > 0 && Date.now() - Math.max(S.backup.last || 0, S.backup.asked || 0) >= 30 * DAY;
 function backupPage() {
   const L = [...thumbs.values()].slice(0, 6), n = [...recipes.values()].length, last = S.backup.last;
   const when = last ? `Your last backup was ${new Date(last).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}.` : 'You have not backed up yet.';
   return `<div class="bk yellow">${L.length >= 3 ? `<div class="collage">${L.slice(0, L.length >= 6 ? 6 : 3).map((u) => `<img src="${u}" alt="">`).join('')}</div>` : ''}
-    <h1>${ui.due ? 'Time to<br>back up' : 'Back up'}</h1><p>${when} Your ${n} recipe${n === 1 ? '' : 's'} and ${thumbs.size} photo${thumbs.size === 1 ? '' : 's'} are only on this device, so keep a copy in ${isApple ? 'Files' : 'a safe place'} once a week.</p>
+    <h1>${ui.due ? 'Time to<br>back up' : 'Back up'}</h1><p>${when} Your ${n} recipe${n === 1 ? '' : 's'} and ${thumbs.size} photo${thumbs.size === 1 ? '' : 's'} are only on this device, so keep a copy in ${isApple ? 'Files' : 'a safe place'} once a month.</p>
     <div class="stack"><button class="btn" id="saveBackup" data-act="saveBackup" disabled>${ic('save')}<span>Getting it ready</span></button>
     <label class="btn">Restore from a backup<input class="sr" type="file" accept=".json,application/json" data-file="restore"></label>
     <button class="link" data-act="notNow">Not now</button></div></div>`;
@@ -495,7 +495,7 @@ addEventListener('hashchange', () => {
     R.forEach((r) => recipes.set(r.id, r));
     await new Promise((ok, no) => { const c = store('photos').openCursor(); c.onsuccess = () => { if (!c.result) return ok(); const { id, type, thumb } = c.result.value; addThumb({ id, type, thumb }); c.result.continue(); }; c.onerror = () => no(c.error); });
     if (!S.started) {
-      S.started = true; S.backup.asked = Date.now(); // the first weekly reminder comes a week from now
+      S.started = true; S.backup.asked = Date.now(); // the first monthly reminder comes 30 days from now
       await write((t) => { STARTERS.forEach((r) => t.recipes.put(r)); saveState(t); });
       STARTERS.forEach((r) => recipes.set(r.id, r));
     }
