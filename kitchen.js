@@ -1,0 +1,163 @@
+'use strict';
+/* Reading ingredient lines, matching them to what is in the kitchen, and
+   adding them up into a shopping list. No page code here, so it can be tested
+   with: node --test tests/ */
+const Kitchen = (() => {
+  const UNITS = {
+    cup: 'cup|cups|c', tbsp: 'tbsp|tbsps|tbs|tablespoon|tablespoons', tsp: 'tsp|tsps|teaspoon|teaspoons',
+    oz: 'oz|ounce|ounces', lb: 'lb|lbs|pound|pounds', g: 'g|gram|grams', kg: 'kg|kilogram|kilograms',
+    ml: 'ml|milliliter|milliliters', l: 'l|liter|liters|litre|litres', pint: 'pint|pints', quart: 'quart|quarts',
+    can: 'can|cans|tin|tins', jar: 'jar|jars', bottle: 'bottle|bottles', bag: 'bag|bags', box: 'box|boxes',
+    package: 'package|packages|pkg|packet|packets|pack|packs', clove: 'clove|cloves', slice: 'slice|slices',
+    stick: 'stick|sticks', bunch: 'bunch|bunches', head: 'head|heads', stalk: 'stalk|stalks', sprig: 'sprig|sprigs',
+    handful: 'handful|handfuls', pinch: 'pinch|pinches', dash: 'dash|dashes', piece: 'piece|pieces',
+  };
+  const UNIT_OF = {};
+  for (const [u, words] of Object.entries(UNITS)) words.split('|').forEach((w) => { UNIT_OF[w] = u; });
+  const NO_PLURAL = new Set(['tbsp', 'tsp', 'oz', 'lb', 'g', 'kg', 'ml', 'l']);
+  const FRACTIONS = { '½': 1 / 2, '⅓': 1 / 3, '⅔': 2 / 3, '¼': 1 / 4, '¾': 3 / 4, '⅛': 1 / 8, '⅜': 3 / 8, '⅝': 5 / 8, '⅞': 7 / 8 };
+
+  // Words that describe an ingredient without changing what to buy.
+  const FILLER = new Set(('fresh freshly large medium small big chopped minced diced sliced grated shredded crushed peeled '
+    + 'ripe whole boneless skinless cooked uncooked raw unsalted salted softened melted cold warm hot finely roughly thinly '
+    + 'optional of a an the extra virgin lean organic plain good quality some few heaping packed '
+    + 'breast thigh drumstick fillet filet steaks clove leaf').split(' '));
+  // Two words that name a different thing from the second word alone.
+  const PAIRS = ['peanut butter', 'almond butter', 'apple butter', 'cookie butter', 'cocoa butter', 'coconut milk', 'almond milk', 'oat milk', 'soy milk',
+    'condensed milk', 'evaporated milk', 'cream cheese', 'cottage cheese', 'ice cream', 'sour cream', 'coconut cream', 'bell pepper', 'chili pepper', 'cayenne pepper', 'jalapeno pepper',
+    'sweet potato', 'green bean', 'green onion', 'spring onion', 'sesame oil', 'coconut oil', 'chili oil', 'truffle oil', 'brown sugar', 'powdered sugar',
+    'almond flour', 'coconut flour', 'corn flour', 'rice noodle', 'lemon juice', 'lime juice', 'coconut water', 'rose water', 'hot dog', 'graham cracker'];
+  const STAPLES = new Set(['salt', 'pepper', 'oil', 'water', 'ice']);
+
+  const singular = (w) => {
+    if (w.length < 4 || /(ss|us|is)$/.test(w)) return w;
+    if (w === 'leaves') return 'leaf';
+    if (w === 'cookies') return 'cookie';
+    if (/ies$/.test(w)) return w.slice(0, -3) + 'y';
+    if (/(oes|ches|shes|xes|sses)$/.test(w)) return w.slice(0, -2);
+    return w.endsWith('s') ? w.slice(0, -1) : w;
+  };
+  const plural = (name) => {
+    if (/s$/i.test(name)) return name;
+    if (/[^aeiou]y$/i.test(name)) return name.slice(0, -1) + 'ies';
+    if (/(tomato|potato|ch|sh|x)$/i.test(name)) return name + 'es';
+    return name + 's';
+  };
+
+  function tokens(name) {
+    const words = name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/\([^)]*\)/g, ' ').replace(/,.*$/, '').replace(/\b(to taste|for serving|for garnish|as needed)\b/g, ' ')
+      .replace(/[^a-z0-9& -]/g, ' ').split(/[\s-]+/).filter(Boolean).map(singular);
+    let t = ' ' + words.join(' ') + ' ';
+    for (const p of PAIRS) t = t.replace(` ${p} `, ` ${p.replace(' ', '_')} `);
+    const all = t.trim().split(' ').filter(Boolean);
+    const kept = all.filter((w) => !FILLER.has(w));
+    return kept.length ? kept : all;
+  }
+
+  function number(s) {
+    let total = 0, m;
+    s = s.replace(/[½⅓⅔¼¾⅛⅜⅝⅞]/g, (f) => ' ' + FRACTIONS[f] + ' ').trim();
+    for (const part of s.split(/\s+/)) total += (m = part.match(/^(\d+)\/(\d+)$/)) ? (+m[2] ? m[1] / m[2] : 0) : +part || 0;
+    return total;
+  }
+
+  function parse(line) {
+    const N = '(?:\\d+\\s+\\d+\\/\\d+|\\d+\\/\\d+|\\d*\\.\\d+|\\d+\\s*[½⅓⅔¼¾⅛⅜⅝⅞]?|[½⅓⅔¼¾⅛⅜⅝⅞])';
+    let s = line.trim().replace(/^[-*•·]\s*/, '').replace(/\([^)]*\)/g, ' ').replace(/\u2044/g, '/').replace(/\s+/g, ' ').trim();
+    let qty = null, unit = '';
+    const m = s.match(new RegExp(`^(${N})(?:\\s*(?:-|–|to)\\s*(${N}))?(?![\\d/])\\s*`, 'i'));
+    if (m) { qty = number(m[2] || m[1]); s = s.slice(m[0].length); }
+    // "1 14-oz can tomatoes": the size of the can is not an amount to add up.
+    s = s.replace(/^\d+(\.\d+)?[\s-]*(oz|ounce|g|ml|lb)\.?\s+(?=(can|jar|bag|box|package|bottle)s?\b)/i, '');
+    const u = s.match(/^([a-z]+)\.?(?:\s+|$)/i);
+    if (u && UNIT_OF[u[1].toLowerCase()] && s.length > u[0].length) {
+      unit = UNIT_OF[u[1].toLowerCase()]; s = s.slice(u[0].length); if (qty === null) qty = 1;
+    }
+    const name = s.replace(/^of\s+/i, '').replace(/,.*$/, '').replace(/\s+(to taste|for serving|for garnish|as needed)$/i, '').trim();
+    const t = tokens(name);
+    return { qty, unit, name, tokens: t, key: t.join(' ') };
+  }
+
+  const endsWith = (a, b) => b.length <= a.length && b.every((w, i) => w === a[a.length - b.length + i]);
+  // "onion" covers "red onion" and the other way round; "butter" does not cover "peanut butter".
+  function same(a, b) {
+    const drop = (t) => (t.length > 1 && t[t.length - 1] === 'cheese' ? t.slice(0, -1) : t);
+    a = drop(a); b = drop(b);
+    return a.length > 0 && b.length > 0 && (endsWith(a, b) || endsWith(b, a));
+  }
+  const isStaple = (item) => item.key.split(/ and | & /).every((k) => STAPLES.has(k.split(' ').pop()));
+
+  // What a recipe still needs. Salt, pepper, oil and water are taken for granted.
+  function match(recipe, have) {
+    const got = have.map(tokens), seen = new Set(), need = [], hit = [];
+    for (const line of recipe.ingredients) {
+      const it = parse(line);
+      if (!it.key || seen.has(it.key) || isStaple(it)) continue;
+      seen.add(it.key);
+      (got.some((h) => same(h, it.tokens)) ? hit : need).push(it.name.toLowerCase());
+    }
+    return { need, hit };
+  }
+
+  const AISLES = [
+    ['Pantry', /\b(broth|stock|paste|sauce|powder|dried|canned|flour|sugar|brown_sugar|powdered_sugar|honey|syrup|vinegar|oil|sesame_oil|coconut_oil|rice|pasta|spaghetti|noodle|rice_noodle|macaroni|penne|lasagna|oat|cereal|lentil|chickpea|quinoa|couscous|yeast|baking|vanilla|cinnamon|cumin|paprika|oregano|turmeric|nutmeg|curry|spice|seasoning|cocoa|chocolate|chip|nut|walnut|pecan|almond|cashew|peanut|peanut_butter|raisin|seed|cornstarch|ketchup|mustard|mayonnaise|mayo|salsa|coconut_milk|condensed_milk|evaporated_milk|jam|jelly|breadcrumb|cracker|tuna|salt|pepper|black bean|kidney bean|pinto bean)\b/],
+    ['Frozen', /\b(frozen|ice_cream|ice)\b/],
+    ['Meat and fish', /\b(chicken|beef|steak|pork|bacon|sausage|ham|turkey|lamb|veal|mince|meatball|salmon|shrimp|prawn|fish|cod|tilapia|crab|scallop|pepperoni|chorizo|hot_dog|prosciutto)\b/],
+    ['Dairy and eggs', /\b(milk|cream|sour_cream|cream_cheese|cottage_cheese|cheese|butter|yogurt|yoghurt|egg|parmesan|cheddar|mozzarella|feta|ricotta|buttermilk|almond_milk|oat_milk|soy_milk)\b/],
+    ['Bread and tortillas', /\b(bread|dough|tortilla|bun|bagel|baguette|pita|roll|naan|crouton)\b/],
+    ['Produce', /\b(onion|green_onion|spring_onion|garlic|tomato|potato|sweet_potato|carrot|celery|lettuce|spinach|kale|cabbage|broccoli|cauliflower|bell_pepper|chili_pepper|jalapeno|jalapeno_pepper|cucumber|zucchini|squash|pumpkin|mushroom|corn|pea|green_bean|bean|asparagus|eggplant|avocado|lemon|lime|lemon_juice|lime_juice|orange|apple|banana|berry|blueberry|strawberry|raspberry|blackberry|cranberry|grape|peach|pear|mango|pineapple|melon|cherry|plum|parsley|cilantro|basil|mint|dill|thyme|rosemary|sage|chive|ginger|leek|shallot|radish|beet|salad|arugula|herb)\b/],
+  ];
+  const ORDER = ['Produce', 'Meat and fish', 'Dairy and eggs', 'Bread and tortillas', 'Pantry', 'Frozen', 'Everything else'];
+  const aisle = (item) => {
+    if (item.unit === 'can' || item.unit === 'jar') return 'Pantry';
+    const hit = AISLES.find(([, re]) => re.test(item.key));
+    return hit ? hit[0] : 'Everything else';
+  };
+
+  function amount(n) {
+    const whole = Math.floor(n + 0.02), rest = n - whole;
+    if (rest < 0.02) return String(whole);
+    for (const [d, m] of [[2, 1], [3, 1], [3, 2], [4, 1], [4, 3], [8, 1], [8, 3], [8, 5], [8, 7]]) {
+      if (Math.abs(rest - m / d) < 0.02) return (whole ? whole + ' ' : '') + m + '/' + d;
+    }
+    return String(Math.round(n * 100) / 100);
+  }
+
+  // Cups with spoons, or pounds with ounces, become one amount, rounded up to a quarter.
+  const FAMILIES = [['cup', { cup: 1, tbsp: 1 / 16, tsp: 1 / 48 }], ['tbsp', { tbsp: 1, tsp: 1 / 3 }], ['lb', { lb: 1, oz: 1 / 16 }]];
+  function combine(sums) {
+    for (const [big, rates] of FAMILIES) {
+      const used = Object.keys(rates).filter((u) => sums.has(u));
+      if (used.length < 2 || !sums.has(big)) continue;
+      const total = used.reduce((t, u) => t + sums.get(u) * rates[u], 0);
+      used.forEach((u) => sums.delete(u));
+      sums.set(big, Math.ceil(total * 4 - 0.01) / 4);
+    }
+  }
+
+  // One line per ingredient across all the recipes: [{ key, text, aisle, dishes, atHome }]
+  function shopping(recipes, have) {
+    const got = have.map(tokens), all = new Map();
+    for (const r of recipes) for (const line of r.ingredients) {
+      const it = parse(line);
+      if (!it.key) continue;
+      const key = (it.unit === 'can' ? 'canned ' : '') + it.key; // canned and fresh tomatoes are two things to buy
+      let e = all.get(key);
+      if (!e) all.set(key, e = { key, name: it.name, sums: new Map(), dishes: [], aisle: aisle(it), atHome: isStaple(it) || got.some((h) => same(h, it.tokens)) });
+      if (it.qty !== null) e.sums.set(it.unit, (e.sums.get(it.unit) || 0) + it.qty);
+      if (!e.dishes.includes(r.name)) e.dishes.push(r.name);
+    }
+    return [...all.values()].map((e) => {
+      combine(e.sums);
+      const parts = [...e.sums].map(([u, n]) => amount(n) + (u ? ' ' + (n > 1.02 && !NO_PLURAL.has(u) ? plural(u) : u) : ''));
+      const only = e.sums.size === 1 && e.sums.has('') && e.sums.get('') > 1.02;
+      const name = only ? plural(e.name) : e.name;
+      const text = parts.length ? parts.join(' + ') + ' ' + name : name.charAt(0).toUpperCase() + name.slice(1);
+      return { key: e.key, name: e.name.toLowerCase(), text, aisle: e.aisle, dishes: e.dishes, atHome: e.atHome };
+    });
+  }
+
+  return { parse, tokens, same, match, shopping, amount, ORDER };
+})();
+if (typeof module !== 'undefined') module.exports = Kitchen;

@@ -1,1 +1,27 @@
-# recipe_app
+# What's cooking
+
+A recipe app that runs in the browser and works offline. Plain HTML, CSS and JavaScript, with no build step.
+
+- Recipes with photos, sections, favorites, "next time" notes and the days each one was made
+- What can I make? Type what is in the kitchen and see which recipes it covers
+- Pick recipes and get one shopping list, added up and grouped by store section
+- Share a recipe from an iPhone as a link. The recipe travels inside the link itself, without its photo or notes
+- 26 starter recipes, which can be edited or deleted
+- A weekly reminder to save a backup file
+
+## Hosting
+
+In the repository settings, open Pages, choose "Deploy from a branch", then this branch and `/ (root)`.
+
+## Where things are kept
+
+Recipes and photos stay in the browser's own storage on each device. Nothing is uploaded. The backup file holds everything, photos included, and restoring it adds to what is already there. On iPhone, add the site to the Home Screen before adding recipes, because Safari can clear a site's data when it goes unused.
+
+## Files
+
+- `app.js` screens, storage, photos, sharing and backup
+- `kitchen.js` reading ingredient lines, matching and shopping lists. Test with `node --test tests/kitchen.test.js`
+- `starters.js` the starter recipes and everyday ingredients
+- `sw.js` offline support
+
+The Archivo font is under the SIL Open Font License, in `fonts/`.
