@@ -153,7 +153,8 @@ function home() {
 function cards() {
   const L = sorted().filter((r) => (ui.cat === 'All' || (ui.cat === 'Favorites' ? r.fav : r.section === ui.cat)) && Kitchen.finds(ui.q, r.name + ' ' + r.ingredients.join(' ')));
   if (!L.length) return `<div class="empty stack">${recipes.size ? '<p>No recipes match that.</p>' : `<p>No recipes yet.</p><a class="btn red" href="#/add">${ic('plus')}Add a recipe</a>`}</div>`;
-  return `<div class="cards">${L.map((r) => { const p = pic(cover(r)); return `<a class="card ${color(r)} ${p ? '' : 'bare'}" href="#/r/${esc(r.id)}">${p}${r.fav ? ic('heart', 'fav') : ''}<span class="t"><span class="big">${esc(r.name)}</span><small><b>${esc(r.time)}</b>${lastMade(r)}</small></span></a>`; }).join('')}</div>`;
+  const card = (r) => { const p = pic(cover(r)); return `<a class="card ${color(r)} ${p ? '' : 'bare'}" href="#/r/${esc(r.id)}">${p}${r.fav ? ic('heart', 'fav') : ''}<span class="t"><span class="big">${esc(r.name)}</span><small><b>${esc(r.time)}</b>${lastMade(r)}</small></span></a>`; };
+  return `<div class="cards">${L.map(card).join('')}</div>`;
 }
 
 const ingLine = (l) => { const { amount, name } = Kitchen.split(l); return `${amount ? `<b>${esc(amount)}</b> ` : ''}${esc(name)}`; };
@@ -243,7 +244,7 @@ function knownNames() {
   return all;
 }
 const hasIt = (n) => S.have.some((h) => Kitchen.keyOf(h) === Kitchen.keyOf(n));
-function addHave(n) { if (!hasIt(n)) S.have.push(knownNames().get(Kitchen.keyOf(n)) || n.toLowerCase()); }
+function addHave(n) { if (!hasIt(n)) S.have.push(n.toLowerCase()); }
 // Guesses sit under the box being typed in. Tapping one uses the name already known, so near-copies don't pile up.
 let guessNames = null;
 const guessBox = (t) => (t.closest('.item') ? $('.guesses', t.closest('.item')) : t.closest('form').nextElementSibling);
@@ -425,18 +426,18 @@ let pickFor = null; // the step being edited, or null to start a timer now
 function pickTime(secs) { const el = pickFor; closeSheet(); if (el) editTimer(el, secs, true); else startTimer(secs, current()?.name || 'Timer', route[1]); }
 function timerSheet(el) {
   pickFor = el;
-  sheet(`<h2>${el ? `Timer for step ${[...el.parentNode.children].indexOf(el) + 1}` : 'Set a timer'}</h2><div class="wrapchips">${[1, 3, 5, 10, 15, 20, 30, 45, 60].map((m) => `<button class="chip yellow" data-act="timerPick" data-secs="${m * 60}">${m} min</button>`).join('')}</div>
-    <form class="row" data-form="timer" style="margin:14px 0"><input type="text" inputmode="decimal" placeholder="Other minutes" aria-label="Minutes" autocomplete="off"><button class="chip" style="background:#000;color:#fff;min-height:50px">${el ? 'Add' : 'Start'}</button></form>
+  sheet(`<h2>${el ? `Timer for step ${[...el.parentNode.children].indexOf(el) + 1}` : 'Set a timer'}</h2><div class="wrapchips">${[1, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 480].map((m) => `<button class="chip yellow" data-act="timerPick" data-secs="${m * 60}">${spell(m * 60)}</button>`).join('')}</div>
+    <form class="row" data-form="timer" style="margin:14px 0"><input name="h" type="text" inputmode="decimal" placeholder="Hours" aria-label="Hours" autocomplete="off"><input name="m" type="text" inputmode="decimal" placeholder="Minutes" aria-label="Minutes" autocomplete="off"><button class="chip" style="background:#000;color:#fff;min-height:50px">${el ? 'Add' : 'Start'}</button></form>
     <p style="font-size:15px">${el ? 'It shows up as a Start button in this step when you cook.' : 'Keep this app open to hear it. Phones silence web apps once the screen locks.'}</p><button class="link" style="width:100%" data-act="closeSheet">Cancel</button>`);
 }
 function startTimer(secs, label, recipe, step) {
   S.timers.push({ id: uid(), label, secs, step, recipe: recipe || '', end: Date.now() + secs * 1000, left: null });
-  wakeAudio(); toast('Timer started. Keep the app open to hear it.'); timersChanged();
+  wakeAudio(); toast(secs >= 3600 ? 'Timer started. It keeps counting if you leave, but only beeps with the app open.' : 'Timer started. Keep the app open to hear it.'); timersChanged();
 }
 function timersChanged() { saveState(); drawTimers(); }
 function drawTimers() {
   const box = $('#timers'), T = S.timers;
-  box.innerHTML = T.map((t) => `<div class="timer" data-id="${esc(t.id)}"><a href="#/${recipes.has(t.recipe) ? 'r/' + esc(t.recipe) : ''}"><b></b><span>${esc(t.label)}</span></a>
+  box.innerHTML = T.map((t) => `<div class="timer" data-id="${esc(t.id)}"><a href="#/${recipes.has(t.recipe) ? 'r/' + esc(t.recipe) : ''}"><b></b><span>${t.left == null && t.end - Date.now() >= 1800000 ? `Ends ${new Date(t.end).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}, ` : ''}${esc(t.label)}</span></a>
     <button data-act="timerPause" data-id="${esc(t.id)}" class="run" aria-label="${t.left != null ? 'Carry on' : 'Pause'}">${ic(t.left != null ? 'play' : 'pause')}</button><button data-act="timerMore" data-id="${esc(t.id)}" aria-label="Add a minute">+1</button><button data-act="timerStop" data-id="${esc(t.id)}" aria-label="Stop timer">${ic('x')}</button></div>`).join('');
   document.documentElement.style.setProperty('--timers', box.offsetHeight + 'px');
   clearInterval(ticking); ticking = T.length ? setInterval(tickTimers, 250) : null;
@@ -626,8 +627,11 @@ document.addEventListener('submit', (e) => {
     if (add.length) update({ ...old, [k]: [...old[k], ...add] }).then((ok) => { if (ok) $(I ? '#addAmt' : '#addLine')?.focus({ preventScroll: true }); });
     return;
   }
+  if (f.dataset.form === 'timer') {
+    const secs = Math.round(Number(f.elements.h.value) * 3600 + Number(f.elements.m.value) * 60);
+    return secs >= 1 && secs <= 86400 ? pickTime(secs) : toast('Type a time up to 24 hours.');
+  }
   const input = $('input', f), v = input.value.trim(); if (!v) return;
-  if (f.dataset.form === 'timer') { const m = Number(v); if (!(m > 0 && m <= 600)) return toast('Type a number of minutes.'); return pickTime(Math.max(1, Math.round(m * 60))); }
   if (f.dataset.form === 'link') { const m = v.match(/#\/s\/([\w-]+)/); return m ? go('s/' + m[1]) : toast('That is not a shared recipe link.'); }
   if (f.dataset.form === 'have') { for (const x of v.toLowerCase().split(/[,\n]+/).map((s) => s.trim()).filter(Boolean)) addHave(x); }
   else S.list.extra.push({ id: uid(), text: v });

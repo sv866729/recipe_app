@@ -95,3 +95,16 @@ test('guesses the ingredient being typed', () => {
   assert.deepEqual(K.suggest('beef', N), ['ground beef']);
   assert.deepEqual(K.suggest('x', N), []); assert.deepEqual(K.suggest('', N), []);
 });
+test('timers can run for hours', () => {
+  assert.deepEqual(K.times('Chill for 2 hours'), [7200]); assert.deepEqual(K.times('Cook on low about 8 hours'), [28800]);
+  assert.deepEqual(K.times('Let it rise 1 to 2 hours'), [3600]); assert.deepEqual(K.times('Marinate 2 1/2 hrs'), [9000]);
+  assert.deepEqual(K.times('Rest 24 hours'), [86400]); assert.deepEqual(K.times('Age 48 hours'), []);
+  assert.deepEqual(K.step('Let the dough rise\t43200').timers, [43200]);
+});
+test('guessing tries the whole phrase, then each word', () => {
+  const N = ['salt', 'salted peanuts', 'sea salt', 'sea bass', 'butter', 'peanut butter', 'rice'];
+  assert.deepEqual(K.suggest('Sea Salt', N, 9), ['sea salt', 'salt', 'salted peanuts', 'sea bass']);
+  assert.equal(K.suggest('salt', N)[0], 'salt'); assert.ok(K.suggest('salt', N).includes('sea salt')); assert.ok(K.suggest('sea', N).includes('sea salt'));
+  assert.deepEqual(K.suggest('sea salt', ['salt', 'rice']), ['salt']);
+  assert.equal(K.shopping([{ name: 'A', ingredients: ['1 cup butter', '1 cup peanut butter'] }], []).length, 2);
+});

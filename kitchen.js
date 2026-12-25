@@ -192,7 +192,7 @@ const Kitchen = (() => {
       if (/^an?$/i.test(m[1]) && m[3].length < 3) continue;
       const each = { h: 3600, m: 60, s: 1 }[m[3][0].toLowerCase()], n = /^an?$/i.test(m[1]) ? 1 : number(m[1]);
       const secs = Math.round(n * each + (each === 3600 && m[4] ? m[4] * 60 : 0));
-      if (secs >= 5 && secs <= 6 * 3600 && !out.includes(secs)) out.push(secs);
+      if (secs >= 5 && secs <= 24 * 3600 && !out.includes(secs)) out.push(secs);
     }
     return out;
   }
@@ -204,6 +204,8 @@ const Kitchen = (() => {
     const hay = plain(text) + ' ' + words(text).map(singular).join(' ');
     return words(query).every((w) => hay.includes(w) || hay.includes(singular(w)));
   }
+  // The separate words of a longer search, for guessing: "sea salt" also looks for "sea" and "salt".
+  const parts = (query) => { const w = words(query); return w.length < 2 ? [] : [...new Set(w.map(singular))].filter((x) => x.length > 2 && !FILLER.has(x)); };
   const keyOf = (name) => tokens(name).join(' ');
 
   // How many letters apart two words are, giving up past max.
@@ -220,10 +222,12 @@ const Kitchen = (() => {
   // Ingredients already known that look like what is being typed, best guess first. Small spelling slips count.
   function suggest(typed, names, limit = 4) {
     const q = words(typed).map(singular).join(' '); if (q.length < 2) return [];
-    const slip = q.length > 7 ? 2 : q.length > 4 ? 1 : 0, out = [];
+    const slip = q.length > 7 ? 2 : q.length > 4 ? 1 : 0, each = parts(typed), out = [];
     names.forEach((name, i) => {
       const n = words(name).map(singular).join(' ');
-      const score = n === q ? 0 : n.startsWith(q) ? 1 : (' ' + n).includes(' ' + q) ? 2 : slip && apart(q, n, slip) <= slip ? 3 : -1;
+      // Separate words come after the whole phrase; the last word counts most, since "sea salt" is a salt.
+      const hits = each.filter((w) => (' ' + n).includes(' ' + w)), loose = hits.length ? (hits.includes(each.at(-1)) ? 4 : 5) - hits.length / 10 : -1;
+      const score = n === q ? 0 : n.startsWith(q) ? 1 : (' ' + n).includes(' ' + q) ? 2 : slip && apart(q, n, slip) <= slip ? 3 : loose;
       if (score >= 0) out.push({ name, score, i });
     });
     return out.sort((a, b) => a.score - b.score || a.name.length - b.name.length || a.i - b.i).slice(0, limit).map((o) => o.name);
