@@ -137,6 +137,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; } legend { margin-bot
 .item .amt { flex: none; width: 96px; min-width: 0; border: 0; border-right: var(--line); padding: 10px 8px 10px 12px; font-weight: 700; outline: 0; min-height: 46px; background: var(--yellow); }
 .item:has(.guesses) { flex-wrap: wrap; } .item .guesses { flex: 0 0 100%; } .guesses { display: flex; flex-wrap: wrap; gap: 6px; } .guesses:empty { display: none; }
 .item .guesses { padding: 8px 8px 9px; border-top: 2px solid #000; } .item .guesses .chip { display: inline-flex; width: auto; min-height: 40px; } .addline + .guesses { margin-top: 8px; }
+.item .why { flex: 0 0 100%; padding: 8px 12px; border-top: 2px solid #000; font-size: 15px; font-weight: 600; } .item .amt[aria-invalid=true] { background: var(--red); }
 .item textarea { min-width: 0; } .cols { display: flex; font-size: 14px; font-weight: 700; margin-bottom: 4px; } .cols span:first-child { width: 99px; } .hint { font-size: 15px; color: #444; margin-bottom: 8px; }
 .item .body { flex: 1; min-width: 0; } .item .body textarea { display: block; width: 100%; } .tset { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 0 9px 10px; }
 .item .tset .chip { width: auto; display: inline-flex; min-height: 40px; padding: 0 10px; } .item .tset .chip svg { width: 16px; height: 16px; } .item .tset .chip:last-child { border-style: dashed; }

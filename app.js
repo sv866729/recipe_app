@@ -169,7 +169,7 @@ function recipePage(id) {
     </div><div class="wrap">
     <div class="seg"><button data-act="side" data-v="I" aria-pressed="${I}">Ingredients</button><button data-act="side" data-v="S" aria-pressed="${!I}">Steps</button></div>
     ${lines || `<p style="padding:16px 0">No ${I ? 'ingredients' : 'steps'} written down yet.</p>`}
-    <form class="row addline" data-form="addLine">${I ? '<input id="addAmt" class="amt" type="text" placeholder="Amount" aria-label="Amount" autocomplete="off" enterkeyhint="next">' : ''}<input id="addLine" ${I ? 'data-guess ' : ''}type="text" placeholder="${I ? 'Ingredient' : 'Add a step'}" aria-label="${I ? 'Add an ingredient' : 'Add a step'}" autocomplete="off" enterkeyhint="done"><button class="sq" aria-label="Add">${ic('plus')}</button></form><div class="guesses"></div>
+    <form class="row addline" data-form="addLine">${I ? '<input id="addAmt" data-guess class="amt" type="text" placeholder="Amount" aria-label="Amount" autocomplete="off" enterkeyhint="next">' : ''}<input id="addLine" ${I ? 'data-guess ' : ''}type="text" placeholder="${I ? 'Ingredient' : 'Add a step'}" aria-label="${I ? 'Add an ingredient' : 'Add a step'}" autocomplete="off" enterkeyhint="done"><button class="sq" aria-label="Add">${ic('plus')}</button></form><div class="guesses"></div>
     ${I ? '' : `<button class="btn" style="width:calc(100% - 5px);margin-top:14px" data-act="timerSheet">${ic('clock')}Set a timer</button>`}
     <h2>${r.made.length ? `Made ${r.made.length} time${r.made.length > 1 ? 's' : ''}` : 'Not made yet'}</h2>
     ${r.made.length ? `<div class="log">${r.made.map((m) => `<button data-act="log" data-id="${esc(m.id)}" aria-label="Made ${short(m.date)}">${pic(m.photo) || `<span class="none">${ic('cam')}</span>`}${short(m.date)}</button>`).join('')}</div>` : ''}
@@ -249,7 +249,20 @@ function addHave(n) { if (!hasIt(n)) S.have.push(n.toLowerCase()); }
 let guessNames = null;
 const guessBox = (t) => (t.closest('.item') ? $('.guesses', t.closest('.item')) : t.closest('form').nextElementSibling);
 function clearGuesses(keep) { document.querySelectorAll('.guesses').forEach((g) => { if (g !== keep && g.innerHTML) g.innerHTML = ''; }); }
+const isAmt = (t) => 'amt' in t.dataset || t.id === 'addAmt';
+const AMT_HELP = 'Use a number, a measurement like cup, tbsp, lb or can, or both.';
+// Tidy the amount when she leaves the box, and say so if it is not a measurement the app knows.
+function checkAmt(t, el) {
+  const m = Kitchen.measure(t.value), why = el && $('.why', el); if (m !== null && m !== t.value) t.value = m;
+  if (el) { why.hidden = m !== null; t.setAttribute('aria-invalid', m === null); }
+  return m !== null;
+}
 function guess(t) {
+  if (isAmt(t)) {
+    const box = guessBox(t); clearGuesses(box);
+    box.innerHTML = Kitchen.measures(t.value).map((n) => `<button type="button" class="chip yellow" data-act="useAmt" data-v="${esc(n)}">${esc(n)}</button>`).join('');
+    return;
+  }
   const box = guessBox(t), q = Kitchen.split(t.value.replace(/\t/g, ' ')).name.replace(/,.*$/, '').trim(); guessNames ??= [...knownNames().values()];
   const L = t.value.includes(',') ? [] : Kitchen.suggest(q, guessNames).filter((n) => n !== t.value.trim() && !(t.id === 'have' && hasIt(n)));
   clearGuesses(box);
@@ -321,7 +334,7 @@ const dropBtn = () => `<button type="button" data-act="rowDrop">${ic('x')}</butt
 function rowHtml(k, line) {
   if (k === 'steps') { const { text, edits } = Kitchen.step(line); return `<div class="item" data-edits="${edits}"><div class="body"><textarea rows="1" data-row="steps" enterkeyhint="next">${esc(text)}</textarea><div class="tset"></div></div>${dropBtn()}</div>`; }
   const { amount, name } = Kitchen.split(line);
-  return `<div class="item"><input class="amt" type="text" data-amt value="${esc(amount)}" autocomplete="off" autocapitalize="none" enterkeyhint="next"><textarea rows="1" data-row="ingredients" data-guess autocapitalize="none" enterkeyhint="next">${esc(name)}</textarea>${dropBtn()}<div class="guesses"></div></div>`;
+  return `<div class="item"><input class="amt" type="text" data-amt data-guess value="${esc(amount)}" autocomplete="off" autocapitalize="none" enterkeyhint="next"><textarea rows="1" data-row="ingredients" data-guess autocapitalize="none" enterkeyhint="next">${esc(name)}</textarea>${dropBtn()}<div class="guesses"></div><p class="why" hidden>${AMT_HELP}</p></div>`;
 }
 const rowList = (k, title, add) => `<fieldset><legend>${title}</legend>${k === 'ingredients' ? '<div class="cols" aria-hidden="true"><span>Amount</span><span>Ingredient</span></div>' : '<p class="hint">Type a time, like "8 minutes", and the timer is added for you.</p>'}<div class="rows ${k}" data-rows="${k}">${formState.v[k].map((t) => rowHtml(k, t)).join('')}</div><button type="button" class="btn slim" data-act="rowAdd" data-v="${k}">${ic('plus')}${add}</button></fieldset>`;
 const grow = (t) => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; };
@@ -379,9 +392,12 @@ function endForm() { clearTimeout(draftTimer); if (formState?.photo && !recipes.
 async function submitRecipe(btn) {
   const F = formState, v = F.v, name = v.name.trim(), err = $('#formErr');
   if (!name) { err.textContent = 'Give the recipe a name first.'; err.hidden = false; $('[name=name]').focus(); return; }
+  const odd = [...document.querySelectorAll('[data-rows=ingredients] .item')].filter((el) => !checkAmt(rowAmt(el), el));
+  if (odd.length) { err.textContent = odd.length > 1 ? `${odd.length} amounts need fixing.` : 'One amount needs fixing.'; err.hidden = false; rowAmt(odd[0]).focus(); return; }
+  err.hidden = true;
   btn.disabled = true;
   const old = F.id && recipes.get(F.id);
-  const r = { ...(old || { id: uid(), fav: false, photo: null, made: [], created: Date.now() }), name, section: v.section, serves: v.serves.trim(), time: v.time.trim(), ingredients: v.ingredients.map((l) => { const x = Kitchen.split(l); return Kitchen.join(x.amount, x.name); }).filter(Boolean), steps: v.steps.map((l) => { const { text, edits } = Kitchen.step(l), t = lines(text, true)[0]; return t ? t + (edits.length ? '\t' + edits : '') : ''; }).filter(Boolean), note: v.note.trim() };
+  const r = { ...(old || { id: uid(), fav: false, photo: null, made: [], created: Date.now() }), name, section: v.section, serves: v.serves.trim(), time: v.time.trim(), ingredients: v.ingredients.map((l) => { const x = Kitchen.split(l); return Kitchen.join(Kitchen.measure(x.amount) ?? x.amount, x.name); }).filter(Boolean), steps: v.steps.map((l) => { const { text, edits } = Kitchen.step(l), t = lines(text, true)[0]; return t ? t + (edits.length ? '\t' + edits : '') : ''; }).filter(Boolean), note: v.note.trim() };
   if (F.photo) r.photo = F.photo.id;
   clearTimeout(draftTimer); const draft = S.draft; delete S.draft;
   try { await saveRecipe(r, F.photo ? [F.photo] : []); } catch (e) { S.draft = draft; btn.disabled = false; return failed(e); }
@@ -584,8 +600,12 @@ const ACT = {
     if (navigator.share) { try { await navigator.share({ text: left }); return; } catch (e) { if (e.name === 'AbortError') return; } }
     try { await navigator.clipboard.writeText(left); toast('List copied'); } catch { toast('The list could not be copied.'); }
   },
+  useAmt: (b) => {
+    const box = b.parentNode, el = box.closest('.item'), t = el ? rowAmt(el) : $('#addAmt'); t.value = b.dataset.v; box.innerHTML = '';
+    checkAmt(t, el); if (el) syncRows(el.parentNode); (el ? rowText(el) : $('#addLine')).focus();
+  },
   useGuess: (b) => {
-    const box = b.parentNode, el = box.closest('.item'), n = b.dataset.v, t = el ? rowText(el) : $('input[data-guess]', box.previousElementSibling); box.innerHTML = '';
+    const box = b.parentNode, el = box.closest('.item'), n = b.dataset.v, t = el ? rowText(el) : $('#have, #addLine', box.previousElementSibling); box.innerHTML = '';
     if (t.id === 'have') { addHave(n); saveState(); return render(true); }
     const x = Kitchen.split(t.value), amt = el ? rowAmt(el) : $('#addAmt'); if (x.amount && !amt.value.trim()) amt.value = x.amount;
     t.value = n; t.focus(); t.setSelectionRange(n.length, n.length); if (el) syncRows(el.parentNode);
@@ -622,8 +642,9 @@ document.addEventListener('submit', (e) => {
   if (f.dataset.form === 'made') return saveMade();
   if (f.dataset.form === 'addLine') {
     const old = current(), I = ui.side === 'I', k = I ? 'ingredients' : 'steps', text = $('#addLine').value, amt = I ? $('#addAmt').value.trim() : '';
+    if (I && !checkAmt($('#addAmt'))) { toast(AMT_HELP); return $('#addAmt').focus(); }
     if (amt && !text.trim()) return $('#addLine').focus();
-    const add = amt ? [Kitchen.join(amt, text)] : lines(text, !I).map((l) => { if (!I) return l; const x = Kitchen.split(l); return Kitchen.join(x.amount, x.name); });
+    const add = amt ? [Kitchen.join($('#addAmt').value, text)] : lines(text, !I).map((l) => { if (!I) return l; const x = Kitchen.split(l); return Kitchen.join(x.amount, x.name); });
     if (add.length) update({ ...old, [k]: [...old[k], ...add] }).then((ok) => { if (ok) $(I ? '#addAmt' : '#addLine')?.focus({ preventScroll: true }); });
     return;
   }
@@ -639,9 +660,11 @@ document.addEventListener('submit', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   const t = e.target, el = t.closest?.('.item');
-  if (e.key === 'Enter' && t.id === 'addAmt') { e.preventDefault(); return $('#addLine').focus(); }
+  if (e.key === 'Enter' && t.dataset && isAmt(t)) {
+    e.preventDefault(); const best = Kitchen.measure(t.value) === null && $('[data-act=useAmt]', guessBox(t)); // "2 tb" and Enter gives 2 tbsp
+    return best ? ACT.useAmt(best) : (el ? rowText(el) : $('#addLine')).focus();
+  }
   if (!el || !(t.dataset.row || 'amt' in t.dataset)) return;
-  if (e.key === 'Enter' && 'amt' in t.dataset) { e.preventDefault(); return rowText(el).focus(); }
   if (e.key !== 'Backspace' || t.value) return;
   if (!rowEmpty(el)) { if (t.dataset.row) { e.preventDefault(); rowAmt(el).focus(); } return; }
   const box = el.parentNode, prev = el.previousElementSibling; if (!prev) return;
@@ -652,12 +675,14 @@ document.addEventListener('paste', (e) => {
   const t = e.target, text = e.clipboardData?.getData('text') || ''; if (!t.dataset || !('amt' in t.dataset) || !/\n/.test(text.trim())) return;
   e.preventDefault(); const n = rowText(t.closest('.item')); n.value = text + (n.value ? '\n' + n.value : ''); rowInput(n, 'insertFromPaste');
 });
-document.addEventListener('focusout', (e) => { const el = e.target.dataset?.row === 'ingredients' && e.target.closest('.item'); if (el && el.isConnected && formState && !rowAmt(el).value) { const was = rowText(el).value; rowSplit(el); if (was !== rowText(el).value) syncRows(el.parentNode); } 
+document.addEventListener('focusout', (e) => {
+  const a = e.target; if (a.dataset && isAmt(a) && a.isConnected && !e.relatedTarget?.closest('.guesses')) { const row = a.closest('.item'), was = a.value; checkAmt(a, row); if (row && formState && was !== a.value) syncRows(row.parentNode); }
+  const el = e.target.dataset?.row === 'ingredients' && e.target.closest('.item'); if (el && el.isConnected && formState && !rowAmt(el).value) { const was = rowText(el).value; rowSplit(el); if (was !== rowText(el).value) syncRows(el.parentNode); } 
 });
 document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.id === 'q') { ui.q = t.value; $('#cards').innerHTML = cards(); }
-  else if (t.dataset.row || 'amt' in t.dataset) rowInput(t, e.inputType);
+  else if (t.dataset.row || 'amt' in t.dataset) { if ('amt' in t.dataset) { t.removeAttribute('aria-invalid'); $('.why', t.closest('.item')).hidden = true; } rowInput(t, e.inputType); }
   else if (t.closest('[data-form=recipe]')) formInput(t);
   else if (t.closest('[data-form=made]') && madeState && t.name) madeState[t.name] = t.value;
   if (t.isConnected && 'guess' in t.dataset) guess(t); else clearGuesses();

@@ -11,10 +11,12 @@ const Kitchen = (() => {
     package: 'package|packages|pkg|packet|packets|pack|packs', clove: 'clove|cloves', slice: 'slice|slices',
     stick: 'stick|sticks', bunch: 'bunch|bunches', head: 'head|heads', stalk: 'stalk|stalks', sprig: 'sprig|sprigs',
     handful: 'handful|handfuls', pinch: 'pinch|pinches', dash: 'dash|dashes', piece: 'piece|pieces',
+    'fl oz': 'fl oz|fluid ounce|fluid ounces', gallon: 'gallon|gallons|gal', container: 'container|containers|tub|tubs', carton: 'carton|cartons',
+    loaf: 'loaf|loaves', ear: 'ear|ears', strip: 'strip|strips', sheet: 'sheet|sheets', scoop: 'scoop|scoops', drop: 'drop|drops',
   };
   const UNIT_OF = {};
   for (const [u, words] of Object.entries(UNITS)) words.split('|').forEach((w) => { UNIT_OF[w] = u; });
-  const NO_PLURAL = new Set(['tbsp', 'tsp', 'oz', 'lb', 'g', 'kg', 'ml', 'l']);
+  const NO_PLURAL = new Set(['fl oz', 'tbsp', 'tsp', 'oz', 'lb', 'g', 'kg', 'ml', 'l']);
   const FRACTIONS = { '½': 1 / 2, '⅓': 1 / 3, '⅔': 2 / 3, '¼': 1 / 4, '¾': 3 / 4, '⅛': 1 / 8, '⅜': 3 / 8, '⅝': 5 / 8, '⅞': 7 / 8 };
 
   // Words that describe an ingredient without changing what to buy.
@@ -40,6 +42,7 @@ const Kitchen = (() => {
   };
   const plural = (name) => {
     if (/s$/i.test(name)) return name;
+    if (/loaf$/i.test(name)) return name.slice(0, -1) + 'ves';
     if (/[^aeiou]y$/i.test(name)) return name.slice(0, -1) + 'ies';
     if (/(tomato|potato|ch|sh|x)$/i.test(name)) return name + 'es';
     return name + 's';
@@ -75,6 +78,30 @@ const Kitchen = (() => {
   }
   const join = (amount, name) => { amount = amount.replace(/\s+/g, ' ').trim(); name = name.replace(/\s+/g, ' ').trim(); return name ? amount + '\t' + name : amount && '\t' + amount; };
 
+  // Amounts are a number, a measurement from the list above, or both. Nothing made up, so lists can be added together.
+  const COUNT = /^((?:\d+\s+\d+\/\d+|\d+\/\d+|\d*\.\d+|\d+\s*[½⅓⅔¼¾⅛⅜⅝⅞]?|[½⅓⅔¼¾⅛⅜⅝⅞])(?:\s*(?:-|–|to)\s*(?:\d+\s+\d+\/\d+|\d+\/\d+|\d*\.\d+|\d+\s*[½⅓⅔¼¾⅛⅜⅝⅞]?|[½⅓⅔¼¾⅛⅜⅝⅞]))?(?![\d/.]))?\s*(.*)$/i;
+  const readAmount = (typed) => { const m = typed.replace(/\u2044/g, '/').replace(/\s+/g, ' ').trim().match(COUNT); return { count: (m[1] || '').trim(), word: m[2].toLowerCase().replace(/\./g, '').trim() }; };
+  const withUnit = (count, u) => (count ? count + ' ' : '') + (count && !NO_PLURAL.has(u) && number(count.split(/\s*(?:-|–|to)\s*/i).pop()) > 1 ? plural(u) : u);
+  // The tidy form of an amount, or null if it is not one we know.
+  function measure(typed) {
+    const s = typed.replace(/\s+/g, ' ').trim(), { count, word } = readAmount(s);
+    if (!word) return count;
+    if (word === 'to taste' && !count) return word;
+    if (Object.hasOwn(UNIT_OF, word)) return withUnit(count, UNIT_OF[word]);
+    const x = split(s + ' x'); return x.name === 'x' && x.amount === s ? s : null; // "1 (14 oz) can", "a pinch"
+  }
+  function measures(typed, limit = 6) {
+    const { count, word } = readAmount(typed); if (!count && !word) return [];
+    let units = ['cup', 'tbsp', 'tsp', 'lb', 'oz', 'can'];
+    if (word) {
+      const slip = word.length > 6 ? 2 : word.length > 3 ? 1 : 0, score = (u) => Math.min(...UNITS[u].split('|').map((w) => (w === word ? 0 : w.startsWith(word) ? 1 : slip && apart(word, w, slip) <= slip ? 2 : 9)));
+      units = Object.keys(UNITS).filter((u) => score(u) < 9).sort((a, b) => score(a) - score(b));
+    }
+    const out = units.map((u) => withUnit(count || '1', u));
+    if (!count && word.length > 1 && 'to taste'.startsWith(word)) out.unshift('to taste');
+    return out.filter((t) => t !== typed.trim()).slice(0, limit);
+  }
+
   // A saved step is its text, then an optional tab and timer changes in seconds: "300" adds one, "-600" hides one found in the text.
   function step(line) {
     const [text, extra = ''] = line.split('\t'), edits = extra.split(',').map(Number).filter((n) => Number.isInteger(n) && Math.abs(n) >= 1 && Math.abs(n) <= 86400);
@@ -95,7 +122,7 @@ const Kitchen = (() => {
     if (m) { qty = number(m[2] || m[1]); s = s.slice(m[0].length); }
     // "1 14-oz can tomatoes": the size of the can is not an amount to add up.
     s = s.replace(/^\d+(\.\d+)?[\s-]*(oz|ounce|g|ml|lb)\.?\s+(?=(can|jar|bag|box|package|bottle)s?\b)/i, '');
-    const u = s.match(/^([a-z]+)\.?(?:\s+|$)/i);
+    const u = s.match(/^(fl\.? oz|fluid ounces?|[a-z]+)\.?(?:\s+|$)/i); if (u) u[1] = u[1].replace(/^fl\./i, 'fl');
     if (u && UNIT_OF[u[1].toLowerCase()] && s.length > u[0].length) {
       unit = UNIT_OF[u[1].toLowerCase()]; s = s.slice(u[0].length); if (qty === null) qty = 1;
     }
@@ -233,6 +260,6 @@ const Kitchen = (() => {
     return out.sort((a, b) => a.score - b.score || a.name.length - b.name.length || a.i - b.i).slice(0, limit).map((o) => o.name);
   }
 
-  return { finds, keyOf, suggest, split, join, step, times, isStaple, parse, tokens, same, match, shopping, amount, ORDER };
+  return { measure, measures, finds, keyOf, suggest, split, join, step, times, isStaple, parse, tokens, same, match, shopping, amount, ORDER };
 })();
 if (typeof module !== 'undefined') module.exports = Kitchen;

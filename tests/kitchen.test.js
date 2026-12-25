@@ -108,3 +108,16 @@ test('guessing tries the whole phrase, then each word', () => {
   assert.deepEqual(K.suggest('sea salt', ['salt', 'rice']), ['salt']);
   assert.equal(K.shopping([{ name: 'A', ingredients: ['1 cup butter', '1 cup peanut butter'] }], []).length, 2);
 });
+test('amounts only take known measurements', () => {
+  const ok = { '': '', 2: '2', '1/2 Cup': '1/2 cup', '2 cup': '2 cups', '2 Tablespoons': '2 tbsp', '1 1/2 pounds': '1 1/2 lb', '2c': '2 cups', '1-2 cloves': '1-2 cloves', '1 cups': '1 cup', '½ tsp.': '½ tsp', '2 loaf': '2 loaves', '8 fl. oz': '8 fl oz', pinch: 'pinch', 'a pinch': 'a pinch', 'To taste': 'to taste', '1 (14 oz) can': '1 (14 oz) can', '1 14-oz can': '1 14-oz can' };
+  for (const [a, b] of Object.entries(ok)) assert.equal(K.measure(a), b, a);
+  for (const bad of ['2 glugs', 'some', 'lots', '2 big', '2 cu', 'steak', '1/2/3', '2 cups steak', 'constructor']) assert.equal(K.measure(bad), null, bad);
+  for (const r of require('../starters.js').STARTERS) for (const l of r.ingredients) { const x = K.split(l), m = K.measure(x.amount); assert.notEqual(m, null, l); const a = K.parse(l), b = K.parse(K.join(m, x.name)); assert.deepEqual([b.qty, b.unit, b.key], [a.qty, a.unit, a.key], l); }
+});
+test('guesses the measurement being typed', () => {
+  assert.deepEqual(K.measures('2 t').slice(0, 2), ['2 tbsp', '2 tsp']); assert.equal(K.measures('1/2 cu')[0], '1/2 cup');
+  assert.equal(K.measures('3 tabelspoon')[0], '3 tbsp'); assert.equal(K.measures('pin')[0], '1 pint'); assert.ok(K.measures('pin').includes('1 pinch'));
+  assert.ok(K.measures('2').includes('2 cups')); assert.deepEqual(K.measures(''), []); assert.deepEqual(K.measures('2 zzz'), []); assert.equal(K.measures('to')[0], 'to taste');
+  for (const t of ['2', '1/2', '3 c', 'b', '2 s', '4 g', 'fl', '2 l']) for (const m of K.measures(t, 99)) assert.equal(K.measure(m), m, m);
+  assert.deepEqual([K.parse('8 fl oz\tmilk').unit, K.parse('8 fl oz milk').name, K.parse('to taste\tsalt').qty], ['fl oz', 'milk', null]);
+});
