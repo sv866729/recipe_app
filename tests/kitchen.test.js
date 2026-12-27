@@ -170,3 +170,13 @@ test('the shopping list tells what is in the pantry from basics like salt', () =
   assert.deepEqual(got('salt'), [false, true]);
   assert.deepEqual(got('ground beef'), [false, false]);
 });
+
+test('alike finds the same dish under different names', () => {
+  const R = (name, ...ingredients) => ({ name, ingredients }), bb = R('Banana bread', '3 bananas', '1 cup flour', '1 egg', '1/2 cup sugar');
+  for (const n of ['banana bread', 'Bananna Bread', "Mom's best banana bread", 'Banana breads', 'Banana Bread v2']) assert.equal(K.alike(bb, R(n)), 1, n);
+  assert.ok(K.alike(bb, R('Chocolate chip banana bread', '3 bananas', '2 cups flour', '1 cup chocolate chips')) > 0);
+  assert.ok(K.alike(R('Chili', '1 lb ground beef', '1 onion', '1 can kidney beans'), R('Beef chili', '2 lb ground beef', '1 onion', '2 cans kidney beans')) > 0);
+  assert.equal(K.alike(bb, R('Garlic bread', '1 baguette', '4 cloves garlic', '1/2 cup butter')), 0); assert.equal(K.alike(bb, R('Apple crisp', '3 apples')), 0);
+  assert.equal(K.alike(R('Soup', '1 onion', '2 carrots'), R('Tomato soup', '2 cans tomatoes', '1 cup cream')), 0);
+  const all = require('./recipes.js').RECIPES, odd = []; all.forEach((a, i) => all.slice(i + 1).forEach((b) => { if (K.alike(a, b)) odd.push(a.name + ' / ' + b.name); })); assert.deepEqual(odd, []);
+});

@@ -40,6 +40,8 @@ textarea { display: block; resize: vertical; line-height: 1.5; }
 .title h1 { font-size: 47px; line-height: .96; }
 .row { display: flex; gap: 8px; }
 .chips { display: flex; gap: 6px; margin: 0 -18px; padding: 3px 18px; overflow-x: auto; scrollbar-width: none; }
+.tagbar { margin-top: -4px; } .tagbar .chip { font-weight: 400; border-width: 2px; } .tagrow { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 18px; border-bottom: var(--line); }
+#tagPick .chip { background: #fff; } #tagPick .chip[aria-pressed=true] { background: #000; }
 .chips::-webkit-scrollbar { display: none; }
 .chip { flex: none; min-height: 44px; padding: 0 13px; border: var(--line); font-weight: 700; font-size: 15px; display: inline-flex; align-items: center; gap: 6px; background-color: #fff; }
 .chip.yellow { background: var(--yellow); } .chip.red { background: var(--red); } .chip.pink { background: var(--pink); } .chip.blue { background: var(--blue); } .chip.green { background: var(--green); }
@@ -82,6 +84,7 @@ textarea { display: block; resize: vertical; line-height: 1.5; }
 .buy { display: flex; border-bottom: 2px solid #000; } .buy .line { border-bottom: 0; flex: 1; min-width: 0; } .buy .dots { flex: none; width: 44px; margin-right: -10px; display: grid; place-items: center; } .buy .dots svg { width: 22px; height: 22px; stroke-width: 4; }
 .places2 { margin-top: 14px; gap: 8px; } .places2 .chip { min-height: 44px; }
 .movehint { font-size: 15px; margin-top: 14px; } .movehint svg { width: 20px; height: 20px; stroke-width: 4; vertical-align: -5px; }
+#dlg h3 { font-size: 17px; margin-top: 18px; } #dlg h3 + .places { margin-top: 6px; }
 .places { margin-top: 14px; border-top: 2px solid #000; } .places .line { text-align: left; padding: 9px 10px; } .places .on { background: var(--yellow); font-weight: 700; } .places svg { width: 22px; height: 22px; stroke-width: 3; }
 .line b.n { flex: none; width: 26px; font-size: 23px; font-weight: 900; align-self: flex-start; line-height: 1.2; }
 .line > span { flex: 1; min-width: 0; } .line em { font-style: normal; font-size: 15px; color: #444; max-width: 42%; text-align: right; }

@@ -276,6 +276,20 @@ const Kitchen = (() => {
     return out.sort((a, b) => a.score - b.score || a.name.length - b.name.length || a.i - b.i).slice(0, limit).map((o) => o.name);
   }
 
-  return { measure, measures, finds, keyOf, suggest, split, join, step, joinStep, times, isStaple, parse, tokens, same, match, shopping, amount, ORDER };
+  // How alike two recipes are, from 0 to 1, by the words in their names and what goes in them.
+  const PLAIN = new Set('the a an and with of my our mom dad grandma grandmother best easy quick simple classic homemade recipe version copy original old new favorite good s v'.split(' '));
+  const nameWords = (n) => { const w = words(n.replace(/['’]s\b/g, '')).map(singular), k = w.filter((x) => !PLAIN.has(x) && !/^v?\d+$/.test(x)); return [...new Set(k.length ? k : w)]; };
+  const near = (a, b) => a === b || (Math.min(a.length, b.length) > 4 && apart(a, b, 1) <= 1);
+  function alike(a, b) {
+    let [A, B] = [nameWords(a.name), nameWords(b.name)]; if (A.length > B.length) [A, B] = [B, A]; if (!A.length) return 0;
+    const hit = A.filter((x) => B.some((y) => near(x, y))).length; if (!hit) return 0;
+    if (hit === A.length && A.length === B.length) return 1;
+    let [I, J] = [a, b].map((r) => r.ingredients.map(parse).filter((i) => i.key && !isStaple(i))); if (I.length > J.length) [I, J] = [J, I];
+    const share = I.length ? I.filter((x) => J.some((y) => same(x.tokens, y.tokens))).length / I.length : null;
+    if (hit === A.length && A.length > 1) return share !== null && share < 0.25 ? 0 : 0.8;
+    return share >= 0.6 && (hit === A.length || hit / B.length >= 0.5) ? 0.5 : 0;
+  }
+
+  return { alike, measure, measures, finds, keyOf, suggest, split, join, step, joinStep, times, isStaple, parse, tokens, same, match, shopping, amount, ORDER };
 })();
 if (typeof module !== 'undefined') module.exports = Kitchen;

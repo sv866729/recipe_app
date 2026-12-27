@@ -22,8 +22,8 @@ const write = (fn) => new Promise((ok, no) => {
 });
 
 const recipes = new Map(), thumbs = new Map();
-let S = { have: [], list: { ids: [], got: {}, out: {}, extra: [] }, backup: { last: null, asked: null, changed: 0 }, started: false, tipOff: false, timers: [], aisles: {}, mine: {}, ring: 'app' };
-const ui = { cat: 'All', q: '', side: 'I', ticks: {}, pick: null, scroll: {}, quick: false, make: false, groups: {} };
+let S = { have: [], list: { ids: [], got: {}, out: {}, extra: [] }, backup: { last: null, asked: null, changed: 0 }, started: false, tipOff: false, timers: [], aisles: {}, mine: {}, ring: 'app', apart: [] };
+const ui = { cat: 'All', q: '', side: 'I', ticks: {}, pick: null, scroll: {}, quick: false, tags: [], make: false, groups: {} };
 let route = [''], formState = null, fullUrl = null, shareLink = null, shared = null, backupFile = null, seq = 0;
 
 const saveState = (tx) => { const v = structuredClone(S); return tx ? tx.kv.put(v, 'state') : write((t) => t.kv.put(v, 'state')).catch(failed); };
@@ -41,11 +41,17 @@ const DAY = 864e5;
 const isPhone = /iPhone|iPod/.test(navigator.userAgent);
 const isApple = isPhone || /iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+// Tags go on top of the section, as many as she likes. These are offered first, and she can type her own.
+const TAGS = ['Vegan', 'Vegetarian', 'Daniel fast', 'Gluten free', 'Dairy free', 'Nut free', 'Low carb', 'Kid friendly', 'Freezer friendly'];
+const lowTag = (t) => t.toLowerCase().replace(/[\s-]+/g, ' ').trim();
+const usedTags = () => { const m = new Map(); for (const r of recipes.values()) for (const t of r.tags || []) if (!m.has(lowTag(t))) m.set(lowTag(t), t); return [...m.values()].sort((a, b) => a.localeCompare(b)); };
+const tidyTag = (t) => { t = t.replace(/[,#\s]+/g, ' ').trim().slice(0, 30).trim(); return [...usedTags(), ...TAGS].find((x) => lowTag(x) === lowTag(t)) || t.charAt(0).toUpperCase() + t.slice(1); };
+const joinTags = (...L) => [...new Map(L.flat().filter(Boolean).map((t) => [lowTag(t), t])).values()];
 const SECTIONS = { Dinner: 'yellow', Soup: 'red', Breakfast: 'pink', Sides: 'green', Dessert: 'blue', Other: 'white' };
 const color = (r) => SECTIONS[r.section] || 'white';
 const ICON = {
   book: '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11"/>', fridge: '<rect x="6" y="3" width="12" height="18" rx="2"/><path d="M6 10h12M9 6v1.5M9 13v3"/>',
-  cart: '<path d="M3 4h3l2 11h10l2-8H7"/><circle cx="9" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/>', plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', dots: '<path d="M5 12h.01M12 12h.01M19 12h.01"/>',
+  cart: '<path d="M3 4h3l2 11h10l2-8H7"/><circle cx="9" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/>', plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', tag: '<path d="M4 4h8l8 8-8 8-8-8zM8.5 8.5v.01"/>', dots: '<path d="M5 12h.01M12 12h.01M19 12h.01"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7"/>', cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', save: '<path d="M12 4v11M8 11l4 4 4-4M5 19h14"/>', left: '<path d="M15 5l-7 7 7 7"/>',
   edit: '<path d="M4 20l1-5L16 4l4 4L9 19z"/>', share: '<path d="M12 15V4M8 7l4-4 4 4M6 11H5v9h14v-9h-1"/>', clock: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>', pause: '<path d="M9 6v12M15 6v12"/>', play: '<path d="M8 5l11 7-11 7z"/>',
   help: '<path d="M8.5 9a3.5 3.5 0 1 1 5.2 3.1c-1.200.7-1.7 1.3-1.7 2.7M12 18.5v.01"/>', star: '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z"/>',
@@ -155,14 +161,15 @@ function home() {
   const used = new Set([...recipes.values()].map((r) => r.section)), fav = [...recipes.values()].some((r) => r.fav);
   const cats = ['All', ...(fav ? ['Favorites'] : []), ...Object.keys(SECTIONS).filter((s) => used.has(s))];
   if (!cats.includes(ui.cat)) ui.cat = 'All';
+  const tags = usedTags(); ui.tags = ui.tags.filter((t) => tags.includes(t));
   const tip = isApple && !installed && !S.tipOff ? `<div class="tip"><div><b>Put this on your Home Screen first.</b> Tap Share in Safari, then Add to Home Screen, and open it from there. Safari can clear recipes you add here.</div><button data-act="tipOff" aria-label="Hide this tip">${ic('x')}</button></div>` : '';
   return `<div class="top"><div class="title"><h1>What's<br> cooking</h1><div class="pair">${sq('Show me around', 'help', 'tour', 'white')}${sq('Back up or restore', 'save', 'backup', 'pink')}</div></div>
     <div class="row"><input id="q" type="search" value="${esc(ui.q)}" placeholder="Name or ingredient" aria-label="Search recipes" autocomplete="off" enterkeyhint="search">${sq('Pick recipes to shop for', 'cart', 'pick', 'blue')}</div>
-    <div class="chips" role="group" aria-label="Sections">${cats.map((c) => `<button class="chip ${SECTIONS[c] || ''}" data-act="cat" data-v="${c}" aria-pressed="${c === ui.cat}">${c}</button>`).join('')}</div></div>${tip}
+    <div class="chips" role="group" aria-label="Sections">${cats.map((c) => `<button class="chip ${SECTIONS[c] || ''}" data-act="cat" data-v="${c}" aria-pressed="${c === ui.cat}">${c}</button>`).join('')}</div>${tags.length ? `<div class="chips tagbar" role="group" aria-label="Tags">${tags.map((t) => `<button class="chip" data-act="tagFilter" data-v="${esc(t)}" aria-pressed="${ui.tags.includes(t)}">${ic('tag')}${esc(t)}</button>`).join('')}</div>` : ''}</div>${tip}
     <div id="cards">${cards()}</div>`;
 }
 function cards() {
-  const fits = (r) => (ui.cat === 'All' || (ui.cat === 'Favorites' ? r.fav : r.section === ui.cat)) && Kitchen.finds(ui.q, `${r.name} ${r.version || ''} ${r.ingredients.join(' ')}`);
+  const fits = (r) => (ui.cat === 'All' || (ui.cat === 'Favorites' ? r.fav : r.section === ui.cat)) && ui.tags.every((t) => (r.tags || []).some((x) => lowTag(x) === lowTag(t))) && Kitchen.finds(ui.q, `${r.name} ${r.version || ''} ${(r.tags || []).join(' ')} ${r.ingredients.join(' ')}`);
   // One card per recipe. It opens the default version, or the first one that fits the search.
   const seen = new Set(), L = sorted().filter((r) => fits(r) && !(r.group && (seen.has(r.group) || !seen.add(r.group)))).map((r) => { const V = versions(r), m = mainOf(V); return fits(m) ? m : V.find(fits); });
   if (!L.length) return `<div class="empty stack">${recipes.size ? '<p>No recipes match that.</p>' : `<p>No recipes yet.</p><a class="btn red" href="#/add">${ic('plus')}Add a recipe</a>`}</div>`;
@@ -179,6 +186,7 @@ function recipePage(id) {
   return `<div class="recipe"><div>
     ${p ? `<div class="hero"><img id="full" src="${fullUrl?.id === p ? fullUrl.url : photoUrl(p)}" alt="Photo of ${esc(r.name)}">${tools}</div>
     <div class="name ${color(r)}"><h1>${esc(r.name)}</h1>${facts(r) ? `<p>${facts(r)}</p>` : ''}</div>` : poster(r, tools)}
+    ${r.tags?.length ? `<div class="tagrow" role="group" aria-label="Tags">${r.tags.map((t) => `<button class="chip" data-act="tagGo" data-v="${esc(t)}">${ic('tag')}${esc(t)}</button>`).join('')}</div>` : ''}
     ${V.length > 1 ? `<div class="vers" role="group" aria-label="Versions">${V.map((v) => `<button class="chip" data-act="version" data-id="${esc(v.id)}" aria-pressed="${v === r}">${v === mainOf(V) ? ic('star', 'main') : ''}${esc(v.version || 'Original')}${v === mainOf(V) ? '<span class="sr"> (default)</span>' : ''}</button>`).join('')}<button class="chip add" data-act="versionSheet" aria-label="Add a version">${ic('plus')}</button>${r === mainOf(V) ? '<p>This is the default. It opens first.</p>' : '<button class="link" data-act="setMain">Set as default</button>'}</div>` : ''}
     ${r.note ? `<div class="note ${color(r) === 'yellow' ? 'white' : 'yellow'}"><b>Next time:</b> ${esc(r.note)}</div>` : ''}
     </div><div class="wrap">
@@ -188,7 +196,7 @@ function recipePage(id) {
     ${I ? '' : `<button class="btn" style="width:calc(100% - 5px);margin-top:14px" data-act="timerSheet">${ic('clock')}Set a timer</button>`}
     <h2>${r.made.length ? `Made ${r.made.length} time${r.made.length > 1 ? 's' : ''}` : 'Not made yet'}</h2>
     ${r.made.length ? `<div class="log">${r.made.map((m) => `<button data-act="log" data-id="${esc(m.id)}" aria-label="Made ${short(m.date)}">${pic(m.photo) || `<span class="none">${ic('cam')}</span>`}${short(m.date)}</button>`).join('')}</div>` : ''}
-    <div class="acts"><button class="btn red" data-act="made">${ic('cam')}I made this</button>${mine ? '' : `<label class="btn">${p ? 'Use my own photo' : 'Add a photo'}<input class="sr" type="file" accept="image/*" data-file="cover"></label>`}<button class="btn blue" data-act="shopThis">${ic('cart')}${S.list.ids.includes(id) ? 'On your shopping list' : 'Shop for this'}</button>${V.length > 1 ? '' : `<button class="btn" data-act="versionSheet">${ic('plus')}Add a version</button>`}</div>
+    <div class="acts"><button class="btn red" data-act="made">${ic('cam')}I made this</button>${mine ? '' : `<label class="btn">${p ? 'Use my own photo' : 'Add a photo'}<input class="sr" type="file" accept="image/*" data-file="cover"></label>`}<button class="btn blue" data-act="shopThis">${ic('cart')}${S.list.ids.includes(id) ? 'On your shopping list' : 'Shop for this'}</button>${V.length > 1 ? '' : `<button class="btn" data-act="versionSheet">${ic('plus')}Add a version</button>`}<button class="btn" data-act="mergeSheet">Merge with another recipe</button>${V.length > 1 ? '<button class="link" data-act="splitOff">Make this version its own recipe</button>' : ''}</div>
     ${isStarterPhoto(p) ? `<p class="credit">Photo by <a href="${esc(STARTER_PHOTOS[p][1])}" target="_blank" rel="noopener">${esc(STARTER_PHOTOS[p][0])}</a>, <a href="https://creativecommons.org/licenses/by/2.0/" target="_blank" rel="noopener">CC BY 2.0</a>, resized</p>` : ''}
   </div></div>`;
 }
@@ -212,7 +220,7 @@ async function squeeze(bytes, Kind) {
   return new Blob(parts).arrayBuffer();
 }
 async function makeLink(r) {
-  const bytes = new TextEncoder().encode(JSON.stringify([1, title(r), r.section, r.serves, r.time, r.ingredients, r.steps]));
+  const bytes = new TextEncoder().encode(JSON.stringify([1, title(r), r.section, r.serves, r.time, r.ingredients, r.steps, ...(r.tags?.length ? [r.tags] : [])]));
   const code = typeof CompressionStream === 'function' ? 'z' + await toUrl(await squeeze(bytes, CompressionStream)) : 'j' + await toUrl(bytes);
   return location.origin + location.pathname + '#/s/' + code;
 }
@@ -220,10 +228,10 @@ async function readLink(code) {
   if (code.length > MAX_SHARED) throw new Error('Too big');
   const raw = unb64(code.slice(1).replace(/-/g, '+').replace(/_/g, '/'));
   if (code[0] === 'z' && typeof DecompressionStream !== 'function') throw new Error('Old browser');
-  const [v, name, section, serves, time, ing, steps] = JSON.parse(new TextDecoder().decode(code[0] === 'z' ? await squeeze(raw, DecompressionStream) : raw));
+  const [v, name, section, serves, time, ing, steps, tags] = JSON.parse(new TextDecoder().decode(code[0] === 'z' ? await squeeze(raw, DecompressionStream) : raw));
   const str = (x, n) => (typeof x === 'string' ? x.slice(0, n) : ''), strs = (x) => (Array.isArray(x) ? x.filter((l) => typeof l === 'string' && l.trim()).slice(0, 300) : []);
   if (v !== 1 || !str(name, 200).trim()) throw new Error('Not a recipe');
-  return { name: str(name, 200), section: Object.hasOwn(SECTIONS, section) ? section : 'Other', serves: str(serves, 120), time: str(time, 120), ingredients: strs(ing), steps: strs(steps), note: '' };
+  return { name: str(name, 200), section: Object.hasOwn(SECTIONS, section) ? section : 'Other', serves: str(serves, 120), time: str(time, 120), ingredients: strs(ing), steps: strs(steps), note: '', ...(strs(tags).length && { tags: strs(tags).slice(0, 40).map((t) => t.slice(0, 30)) }) };
 }
 // Made ahead of the tap: iPhone only opens the share sheet straight from one.
 async function prepareLink(r) { shareLink = null; const url = await makeLink(r).catch(() => null); if (route[0] === 'r' && route[1] === r.id) shareLink = url; }
@@ -395,11 +403,11 @@ const lines = (s, numbered) => s.split(/\r?\n/).map((l) => l.replace(/\t/g, ' ')
 function formPage(id) {
   if (!formState || formState.id !== (id || null)) {
     const r = id && recipes.get(id), d = S.draft && S.draft.id === (id || null) ? S.draft.v : null;
-    formState = { id: id || null, photo: null, removed: false, dirty: !!d, v: d || { version: r?.version || '', name: r?.name || '', section: r?.section || 'Dinner', serves: r?.serves || '', time: r?.time || '', ingredients: [...(r?.ingredients || [])], steps: [...(r?.steps || [])], note: r?.note || '' } };
+    formState = { id: id || null, photo: null, removed: false, dirty: !!d, v: d || { version: r?.version || '', name: r?.name || '', section: r?.section || 'Dinner', tags: [...(r?.tags || [])], serves: r?.serves || '', time: r?.time || '', ingredients: [...(r?.ingredients || [])], steps: [...(r?.steps || [])], note: r?.note || '' } };
     for (const k of ['ingredients', 'steps']) { const v = formState.v; if (typeof v[k] === 'string') v[k] = lines(v[k]); if (!v[k].length) v[k] = k === 'steps' ? ['', ''] : ['', '', '']; }
     if (d) setTimeout(toast, 50, 'Your unfinished recipe is still here.');
   }
-  formState.v.version ??= '';
+  formState.v.version ??= ''; formState.v.tags ??= [];
   const F = formState, v = F.v, many = id && versions(recipes.get(id)).length > 1, src = F.photo ? thumbs.get(F.photo.id) : !F.removed && id && photoUrl(cover(recipes.get(id)));
   const f = (k, label, ph, rows, hint) => `<label class="f"><span>${label}</span>${hint ? `<small>${hint}</small>` : ''}${rows ? `<textarea name="${k}" rows="${rows}" placeholder="${ph}">${esc(v[k])}</textarea>` : `<input type="text" name="${k}" value="${esc(v[k])}" placeholder="${ph}" autocomplete="off" maxlength="120">`}</label>`;
   return `<div class="head pink"><h1>${id ? 'Edit recipe' : 'New recipe'}</h1>${sq('Close', 'x', 'closeForm')}</div>
@@ -409,6 +417,7 @@ function formPage(id) {
     ${f('name', 'Name', 'Grandma\'s chili')}
     ${many ? f('version', 'Version', 'Non-alcoholic', 0, 'The name and section are shared by every version. Everything else is just for this one.') : ''}
     <fieldset><legend>Section</legend><div class="wrapchips">${Object.entries(SECTIONS).map(([s, c]) => `<button type="button" class="chip ${c}" data-act="section" data-v="${s}" aria-pressed="${s === v.section}">${s}</button>`).join('')}</div></fieldset>
+    <fieldset><legend>Tags</legend><p class="hint">Pick any that fit, or add your own.</p><div class="wrapchips" id="tagPick">${tagPick()}</div><div class="row" style="margin-top:10px"><input id="newTag" type="text" placeholder="New tag" aria-label="New tag" maxlength="30" autocomplete="off" enterkeyhint="done"><button type="button" class="sq" data-act="tagAdd" aria-label="Add tag">${ic('plus')}</button></div></fieldset>
     <div class="two">${f('serves', 'Serves', '4')}${f('time', 'Time', '30 min')}</div>
     ${rowList('ingredients', 'Ingredients', 'Add ingredient')}
     ${rowList('steps', 'Steps', 'Add step')}
@@ -470,6 +479,8 @@ function editTimer(el, secs, on) {
   el.dataset.edits = rest; syncRows(el.parentNode);
 }
 let draftTimer;
+const tagPick = () => { const on = formState.v.tags; return joinTags(TAGS, usedTags(), on).map((t) => `<button type="button" class="chip" data-act="tagSet" data-v="${esc(t)}" aria-pressed="${on.some((x) => lowTag(x) === lowTag(t))}">${esc(t)}</button>`).join(''); };
+function setTags(L) { formState.v.tags = L; formState.dirty = true; $('#tagPick').innerHTML = tagPick(); saveDraft(); }
 function formInput(el) {
   if (!formState || !(el.name in formState.v)) return;
   formState.v[el.name] = el.value; formState.dirty = true; saveDraft();
@@ -487,11 +498,17 @@ async function submitRecipe(btn) {
   if (odd.length) { err.textContent = odd.length > 1 ? `${odd.length} amounts need fixing.` : 'One amount needs fixing.'; err.hidden = false; rowAmt(odd[0]).focus(); return; }
   err.hidden = true;
   btn.disabled = true;
-  const r = { ...(old || { id: uid(), fav: false, photo: null, made: [], created: Date.now() }), name, section: v.section, serves: v.serves.trim(), time: v.time.trim(), ingredients: v.ingredients.map((l) => { const x = Kitchen.split(l); return Kitchen.join(Kitchen.measure(x.amount) ?? x.amount, x.name, x.optional); }).filter(Boolean), steps: v.steps.map((l) => { const { text, edits, optional } = Kitchen.step(l), t = lines(text, true)[0]; return t ? Kitchen.joinStep(t, edits, optional) : ''; }).filter(Boolean), note: v.note.trim() };
+  if ($('#newTag').value.trim()) ACT.tagAdd(); // typed but not added yet
+  const r = { ...(old || { id: uid(), fav: false, photo: null, made: [], created: Date.now() }), name, section: v.section, tags: [...v.tags], serves: v.serves.trim(), time: v.time.trim(), ingredients: v.ingredients.map((l) => { const x = Kitchen.split(l); return Kitchen.join(Kitchen.measure(x.amount) ?? x.amount, x.name, x.optional); }).filter(Boolean), steps: v.steps.map((l) => { const { text, edits, optional } = Kitchen.step(l), t = lines(text, true)[0]; return t ? Kitchen.joinStep(t, edits, optional) : ''; }).filter(Boolean), note: v.note.trim() };
   if (F.photo) r.photo = F.photo.id;
   if (others.length) r.version = label;
+  let into = [];
+  if (!old) {
+    const j = await askJoin(r); if (!j) { btn.disabled = false; return; }
+    if (j.base) { const { old: V, added } = joinAs(j.base, [r]); Object.assign(r, added[0]); into = V; }
+  }
   clearTimeout(draftTimer); const draft = S.draft; delete S.draft;
-  try { await saveRecipe(r, F.photo ? [F.photo] : [], others.filter((o) => o.name !== name || o.section !== r.section).map((o) => ({ ...o, name, section: r.section }))); } catch (e) { S.draft = draft; btn.disabled = false; return failed(e); }
+  try { await saveRecipe(r, F.photo ? [F.photo] : [], into.length ? into : others.filter((o) => o.name !== name || o.section !== r.section).map((o) => ({ ...o, name, section: r.section }))); } catch (e) { S.draft = draft; btn.disabled = false; return failed(e); }
   delete ui.ticks[r.id + 'I']; delete ui.ticks[r.id + 'S'];
   formState = null; toast('Saved');
   if (old) back(); else { history.replaceState(history.state, '', '#/r/' + r.id); render(); }
@@ -514,6 +531,87 @@ async function addVersion(f) {
   const next = { ...structuredClone(r), id: uid(), group: r.group || r.id, version: label, main: false, fav: false, photo: null, made: [], created: Math.max(Date.now(), ...V.map((v) => v.created + 1)) };
   try { await saveRecipe(next, [], now ? [{ ...r, group: next.group, version: now }] : []); } catch (e) { return failed(e); }
   closeSheet(); history.replaceState(history.state, '', '#/r/' + next.id); go('edit/' + next.id);
+}
+
+/* ---------- keeping look-alikes together ---------- */
+// Asks a question with any number of answers. Gives back the value picked, or null.
+const choose = (title, body, answers) => new Promise((ok) => {
+  sheet(`<h2>${esc(title)}</h2>${body}<div class="stack" style="margin-top:18px">${answers.map(([v, label, c]) => `<button class="${c || 'btn'}" value="${v}">${esc(label)}</button>`).join('')}</div>`);
+  const d = $('#dlg'); let v = null; d.querySelectorAll('button').forEach((b) => { b.onclick = () => { v = b.value || null; d.close(); }; });
+  const closed = () => { if (d.open) return; d.removeEventListener('close', closed); ok(v); }; d.addEventListener('close', closed);
+});
+// The same ingredients and steps, whatever else differs.
+const gist = (r) => JSON.stringify([r.ingredients.map((l) => { const x = Kitchen.split(l); return [x.amount, x.name, !!x.optional].join('|').toLowerCase(); }), r.steps.map((l) => l.trim().toLowerCase())]);
+const sameRecipe = (a, b) => a.id === b.id && !a.ingredients.length && !a.steps.length ? gist(a) === gist(b) : a.ingredients.length + a.steps.length > 0 && gist(a) === gist(b);
+const groupKey = (r) => r.group || r.id, pairKey = (a, b) => [groupKey(a), groupKey(b)].sort().join(' ');
+// Her other recipes that look like this one, best match first. One entry per recipe, not per version.
+function findAlike(r, skip = false) {
+  const best = new Map();
+  for (const x of recipes.values()) { if (groupKey(x) === groupKey(r) || (skip && S.apart.includes(pairKey(x, r)))) continue; const n = Kitchen.alike(r, x); if (n > (best.get(groupKey(x))?.n || 0)) best.set(groupKey(x), { n, x }); }
+  return [...best.values()].sort((a, b) => b.n - a.n).map(({ x }) => mainOf(versions(x)));
+}
+// Works out how recipes join another one as versions, without changing anything yet.
+function joinAs(base, news) {
+  const V = versions(base), group = groupKey(base), keep = mainOf(V), used = V.map((v) => v.version || 'v1');
+  const label = (n) => {
+    const own = [n.version, n.name.trim().toLowerCase() !== base.name.trim().toLowerCase() && n.name.slice(0, 40)].filter(Boolean).find((l) => !used.some((u) => sameLabel(u, l)));
+    let l = own, i = 2; while (!l) { if (!used.some((u) => sameLabel(u, 'v' + i))) l = 'v' + i; i++; }
+    used.push(l); return l;
+  };
+  // Says outright which one opens first, so an older recipe joining can't take over.
+  const old = V.map((v) => ({ ...v, group, version: v.version || 'v1', main: v === keep })); let at = Math.max(...V.map((v) => v.created));
+  return { old, added: news.map((n) => ({ ...n, group, version: label(n), main: false, name: base.name, section: base.section, created: at = Math.max(at + 1, n.created) })) };
+}
+// Two copies of one recipe become one, with the cooking days, photos and notes of both.
+function combine(a, b) {
+  const made = new Map(a.made.map((m) => [m.id, m])); for (const m of b.made) { const mine = made.get(m.id); made.set(m.id, mine ? { ...mine, photo: mine.photo || m.photo } : m); }
+  const note = !b.note || a.note.includes(b.note) ? a.note : a.note && !b.note.includes(a.note) ? a.note + '\n' + b.note : b.note;
+  const tags = joinTags(a.tags || [], b.tags || []);
+  return { ...a, ...(tags.length && { tags }), note, fav: a.fav || b.fav, photo: a.photo || b.photo, serves: a.serves || b.serves, time: a.time || b.time, made: [...made.values()].sort((x, y) => y.date.localeCompare(x.date)) };
+}
+// Folding b into a would hide a photo if both have their own main one.
+const canFold = (a, b) => sameRecipe(a, b) && !isStarterPhoto(b.id) && !(a.photo && b.photo && a.photo !== b.photo && !b.made.some((m) => m.photo === b.photo));
+function mergePlan(a, b) {
+  const V = versions(a), fold = new Map(), news = [], kept = new Map(V.map((v) => [v.id, v]));
+  for (const n of versions(b)) { const v = [...kept.values()].find((x) => canFold(x, n)); if (v) { kept.set(v.id, combine(v, n)); fold.set(n.id, v.id); } else news.push(n); }
+  const { old, added } = news.length ? joinAs(a, news) : { old: V, added: [] };
+  return { put: [...old.map((o) => { const k = kept.get(o.id); return { ...k, group: o.group, version: o.version, main: o.main }; }), ...added], fold };
+}
+async function mergeRecipes(a, b) {
+  const { put, fold } = mergePlan(a, b), now = Date.now(), before = structuredClone(S), at = (id) => fold.get(id) || id;
+  put.forEach((r) => { r.updated = now; if (!r.group) delete r.group; });
+  S.list.ids = [...new Set(S.list.ids.map(at))]; S.timers.forEach((t) => { t.recipe = at(t.recipe); });
+  try { await write((t) => { put.forEach((r) => t.recipes.put(r)); fold.forEach((_, id) => t.recipes.delete(id)); changed(t); }); } catch (e) { S = before; failed(e); return false; }
+  put.forEach((r) => recipes.set(r.id, r)); fold.forEach((_, id) => recipes.delete(id)); return true;
+}
+function mergeSheet(r) {
+  const like = findAlike(r), seen = new Set([groupKey(r), ...like.map(groupKey)]), rest = sorted().filter((x) => !seen.has(groupKey(x)) && seen.add(groupKey(x))).map((x) => mainOf(versions(x))).sort((a, b) => a.name.localeCompare(b.name));
+  const part = (name, L) => (L.length ? `<h3>${name}</h3><div class="places">${L.map((x) => `<button class="line" data-act="mergePick" data-id="${esc(x.id)}"><span>${esc(x.name)}</span>${versions(x).length > 1 ? `<em>${versions(x).length} versions</em>` : ''}</button>`).join('')}</div>` : '');
+  sheet(`<h2>Merge ${esc(r.name)} with</h2><p>They become versions of one recipe. Nothing is lost.</p>${part('Looks similar', like)}${part(like.length ? 'Everything else' : 'Your recipes', rest) || (like.length ? '' : '<p style="margin-top:14px">There are no other recipes to merge with yet.</p>')}<button class="btn" data-act="closeSheet" style="margin-top:18px">Cancel</button>`);
+}
+async function mergeAsk(a, b) {
+  const { put, fold } = mergePlan(a, b), names = put.map((x) => x.version).filter(Boolean);
+  const text = `<p>${put.length > 1 ? `${esc(a.name)} will have ${put.length} versions: ${esc(names.join(', '))}. You can rename them any time.` : 'These are the same recipe, so you will have one.'}${fold.size && put.length > 1 ? ' Exact copies are combined.' : ''} Photos, notes and cooking dates are kept.</p>`;
+  if (!await choose(`Merge into ${a.name}?`, text, [['1', 'Merge them', 'btn red'], ['', 'Cancel']])) return;
+  if (await mergeRecipes(a, b)) { toast('Merged'); render(true); }
+}
+// For a recipe on its way in. Gives back { base } to join, {} to stay separate, or null to stop.
+async function askJoin(r) {
+  const base = findAlike(r)[0]; if (!base) return {};
+  const v = await choose(`You already have ${base.name}`, `<p>${r.name.trim().toLowerCase() === base.name.trim().toLowerCase() ? 'Add this one' : `Add ${esc(r.name)}`} as another version of it, so they stay together?</p>`, [['join', 'Add as a version', 'btn red'], ['own', 'Keep it separate'], ['', 'Cancel', 'link']]);
+  return v === 'join' ? { base } : v ? {} : null;
+}
+// Goes through look-alikes one pair at a time. Pairs she keeps apart are not asked about again.
+async function reviewAlike(list) {
+  let asked = 0, joined = 0;
+  for (const id of list) for (;;) {
+    const r = recipes.get(id), b = r && findAlike(r, true)[0]; if (!b) break;
+    asked++; const [a, z] = b.created <= r.created ? [b, r] : [r, b], line = (x) => `<li><b>${esc(x.name)}</b>, ${x.ingredients.length} ingredients${versions(x).length > 1 ? `, ${versions(x).length} versions` : ''}${x.made.length ? `, made ${x.made.length} time${x.made.length > 1 ? 's' : ''}` : ''}</li>`;
+    const v = await choose('Are these the same dish?', `<ul class="how">${line(a)}${line(z)}</ul><p style="margin-top:12px">Merging keeps both as versions of ${esc(a.name)}.</p>`, [['join', 'Merge as versions', 'btn red'], ['own', 'Keep them separate'], ['', 'Stop', 'link']]);
+    if (!v) return { asked, joined };
+    if (v === 'join') { if (!await mergeRecipes(a, z)) return { asked, joined }; joined++; } else { S.apart.push(pairKey(a, z)); saveState(); }
+  }
+  return { asked, joined };
 }
 
 /* ---------- I made this ---------- */
@@ -720,6 +818,7 @@ function backupPage() {
     <h1>${ui.due ? 'Time to<br>back up' : 'Back up'}</h1><p>${when} Your ${n} recipe${n === 1 ? '' : 's'} and ${thumbs.size} photo${thumbs.size === 1 ? '' : 's'} are only on this device, so keep a copy in ${isApple ? 'Files' : 'a safe place'} once a month.</p>
     <div class="stack"><button class="btn" id="saveBackup" data-act="saveBackup" disabled>${ic('save')}<span>Getting it ready</span></button>
     <label class="btn">Restore from a backup<input class="sr" type="file" accept=".json,application/json" data-file="restore"></label>
+    <button class="btn" data-act="findAlike">Find look-alike recipes</button>
     <button class="link" data-act="notNow">Not now</button></div></div>`;
 }
 const b64 = (buf) => new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result.slice(f.result.indexOf(',') + 1)); f.onerror = () => no(f.error); f.readAsDataURL(new Blob([buf])); });
@@ -728,7 +827,7 @@ const unb64 = (s) => { const b = atob(s), a = new Uint8Array(b.length); for (let
 async function prepareBackup() {
   backupFile = null; const n = ++seq, changes = S.backup.changed;
   try {
-    const parts = [`{"app":"recipe-app","version":1,"saved":${JSON.stringify(new Date().toISOString())},"have":${JSON.stringify(S.have)},"list":${JSON.stringify(S.list)},"aisles":${JSON.stringify(S.aisles)},"mine":${JSON.stringify(S.mine)},"recipes":${JSON.stringify([...recipes.values()])},"photos":[`];
+    const parts = [`{"app":"recipe-app","version":1,"saved":${JSON.stringify(new Date().toISOString())},"have":${JSON.stringify(S.have)},"list":${JSON.stringify(S.list)},"aisles":${JSON.stringify(S.aisles)},"mine":${JSON.stringify(S.mine)},"apart":${JSON.stringify(S.apart)},"recipes":${JSON.stringify([...recipes.values()])},"photos":[`];
     let first = true;
     for (const id of await ask(store('photos').getAllKeys())) {
       const p = await ask(store('photos').get(id)); if (!p) continue;
@@ -761,28 +860,53 @@ function clean(data) {
   for (const p of Array.isArray(data.photos) ? data.photos : []) if (okId(p?.id) && p.type === 'image/jpeg' && typeof p.full === 'string' && typeof p.thumb === 'string') photos.set(p.id, { id: p.id, type: p.type, full: unb64(p.full), thumb: unb64(p.thumb) });
   const photo = (id) => (photos.has(id) ? id : null);
   const list = data.recipes.filter((r) => okId(r?.id) && str(r.name).trim()).map((r) => ({
-    id: r.id, ...(okId(r.group) && { group: r.group, version: str(r.version, 40), main: r.main === true }), name: str(r.name, 200), section: SECTIONS[r.section] ? r.section : 'Other', serves: str(r.serves, 120), time: str(r.time, 120), ingredients: strs(r.ingredients), steps: strs(r.steps), note: str(r.note), fav: r.fav === true, photo: photo(r.photo),
+    id: r.id, ...(okId(r.group) && { group: r.group, version: str(r.version, 40), main: r.main === true }), name: str(r.name, 200), section: SECTIONS[r.section] ? r.section : 'Other', serves: str(r.serves, 120), time: str(r.time, 120), ...(strs(r.tags).length && { tags: strs(r.tags).slice(0, 40).map((t) => t.slice(0, 30)) }), ingredients: strs(r.ingredients), steps: strs(r.steps), note: str(r.note), fav: r.fav === true, photo: photo(r.photo),
     made: (Array.isArray(r.made) ? r.made : []).filter((m) => okId(m?.id) && /^\d{4}-\d\d-\d\d$/.test(m.date)).map((m) => ({ id: m.id, date: m.date, photo: photo(m.photo) })).sort((a, b) => b.date.localeCompare(a.date)), created: num(r.created), updated: num(r.updated) }));
   const L = data.list || {};
-  return { photos, aisles: Object.fromEntries(Object.entries(data.aisles || {}).filter(([k, v]) => k.length < 200 && Kitchen.ORDER.includes(v))), mine: Object.fromEntries(Object.values(data.mine || {}).filter((x) => str(x?.name, 40).trim() && GROUPS.includes(x.group)).map((x) => [Kitchen.keyOf(x.name), { name: str(x.name, 40), group: x.group }])), recipes: list, have: strs(data.have), list: { ids: strs(L.ids), got: Object.fromEntries(Object.entries(L.got || {}).filter(([, v]) => v === true)), out: Object.fromEntries(Object.entries(L.out || {}).filter(([, v]) => v === true)), extra: (Array.isArray(L.extra) ? L.extra : []).filter((x) => okId(x?.id) && str(x.text)).map((x) => ({ id: x.id, text: str(x.text, 200) })) } };
+  return { photos, apart: strs(data.apart), aisles: Object.fromEntries(Object.entries(data.aisles || {}).filter(([k, v]) => k.length < 200 && Kitchen.ORDER.includes(v))), mine: Object.fromEntries(Object.values(data.mine || {}).filter((x) => str(x?.name, 40).trim() && GROUPS.includes(x.group)).map((x) => [Kitchen.keyOf(x.name), { name: str(x.name, 40), group: x.group }])), recipes: list, have: strs(data.have), list: { ids: strs(L.ids), got: Object.fromEntries(Object.entries(L.got || {}).filter(([, v]) => v === true)), out: Object.fromEntries(Object.entries(L.out || {}).filter(([, v]) => v === true)), extra: (Array.isArray(L.extra) ? L.extra : []).filter((x) => okId(x?.id) && str(x.text)).map((x) => ({ id: x.id, text: str(x.text, 200) })) } };
 }
 async function restore(file) {
   let d;
   try { d = clean(JSON.parse(await file.text())); } catch (e) { console.error(e); toast('That file is not a recipe backup.'); return; }
-  const take = d.recipes.filter((r) => !recipes.has(r.id) || r.updated > recipes.get(r.id).updated), inFile = new Set(d.recipes.map((r) => r.id));
+  if (!await confirmSheet('Add this backup?', `It has ${d.recipes.length} recipe${d.recipes.length === 1 ? '' : 's'} and ${d.photos.size} photo${d.photos.size === 1 ? '' : 's'}. They are added to what is here, and nothing on this device is replaced.`, 'Add it', 'Cancel')) return;
+  const inFile = new Set(d.recipes.map((r) => r.id)), fresh = (r) => !r.updated && !r.made.length, now = Date.now();
+  // put: what gets written. host: which recipe here a backup's group belongs with. at: where a backup recipe ended up.
+  const put = new Map(), host = new Map(), at = new Map(), adds = [], clash = [], here = (id) => put.get(id) || recipes.get(id); let same = 0;
+  for (const t of d.recipes) {
+    const own = recipes.get(t.id), twin = own ? versions(own).find((v) => sameRecipe(v, t)) : [...recipes.values()].find((v) => canFold(v, t) && Kitchen.alike(v, t)), mine = own || twin;
+    if (!mine) { adds.push(t); continue; }
+    at.set(t.id, mine.id); if (t.group) host.set(t.group, mine.id);
+    if (own && fresh(t)) { same++; continue; }
+    if (own && fresh(own)) { put.set(own.id, { ...t, ...(own.group && { group: own.group, version: own.version, main: own.main }) }); continue; } // a starter nobody here has touched
+    const both = combine(here(mine.id), { ...t, photo: twin || !own ? t.photo : null });
+    if (JSON.stringify(both) !== JSON.stringify(here(mine.id))) put.set(mine.id, { ...both, updated: now }); else if (twin) same++;
+    if (own && !twin) clash.push(t);
+  }
+  let kept = 0;
+  if (clash.length) {
+    const v = await choose(clash.length > 1 ? `${clash.length} recipes are different` : `${clash[0].name} is different`, `<p>${clash.length > 1 ? `${esc(clash.slice(0, 5).map((c) => c.name).join(', '))}${clash.length > 5 ? ' and more' : ''} are not the same here and in the backup.` : 'It is not the same here and in the backup.'} Keep both as versions, or only what is here?</p>`, [['both', 'Keep both as versions', 'btn red'], ['here', "Keep only what's here"], ['', 'Cancel', 'link']]);
+    if (!v) return toast('Nothing was changed.');
+    if (v === 'both') for (const t of clash) {
+      const base = here(t.id), day = new Date(t.updated || now).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), days = new Set([...photoIds(base), ...t.made.map((m) => m.photo)]);
+      const { old, added } = joinHere(base, [{ ...t, id: uid(), fav: false, made: [], photo: days.has(t.photo) ? null : t.photo, version: `Backup ${day}` }]); [...old, ...added].forEach((r) => put.set(r.id, { ...r, updated: now })); kept++;
+    }
+  }
+  function joinHere(base, news) { // joinAs, but seeing what is already waiting to be written
+    const was = new Map(recipes); put.forEach((r, id) => recipes.set(id, r)); try { return joinAs(recipes.get(base.id), news); } finally { recipes.clear(); was.forEach((r, id) => recipes.set(id, r)); }
+  }
+  for (const t of adds) {
+    const h = t.group && (host.get(t.group) || [...recipes.values()].find((r) => r.group === t.group || r.id === t.group)?.id);
+    if (h) { const { old, added } = joinHere(here(h), [t]); [...old, ...added].forEach((r) => put.set(r.id, r)); } else put.set(t.id, t);
+  }
   // Starter recipes deleted before the backup stay deleted, unless they have been changed here.
-  const drop = [...recipes.values()].filter((r) => r.id.startsWith('starter-') && !r.updated && !inFile.has(r.id));
-  if (!await confirmSheet('Restore this backup?', `It has ${d.recipes.length} recipes and ${d.photos.size} photos. Recipes you added on this device stay. Where both have the same recipe, the newer one is kept.`, 'Restore', 'Cancel')) return;
-  const photos = [...new Set(take.flatMap(photoIds))].map((id) => d.photos.get(id));
-  const gone = take.flatMap((r) => (recipes.has(r.id) ? photoIds(recipes.get(r.id)).filter((id) => !photoIds(r).includes(id)) : []));
-  const before = structuredClone(S);
-  d.have.forEach(addHave); S.aisles = { ...d.aisles, ...S.aisles }; S.mine = { ...d.mine, ...S.mine }; guessNames = null;
-  if (!S.list.ids.length && !S.list.extra.length) S.list = d.list;
-  try {
-    await write((t) => { photos.forEach((p) => t.photos.put(p)); gone.forEach((id) => t.photos.delete(id)); drop.forEach((r) => t.recipes.delete(r.id)); take.forEach((r) => t.recipes.put(r)); saveState(t); });
-  } catch (e) { S = before; return failed(e); }
-  drop.forEach((r) => recipes.delete(r.id)); gone.forEach(dropThumb); photos.forEach(addThumb); take.forEach((r) => recipes.set(r.id, r));
-  toast(take.length ? `Restored ${take.length} recipe${take.length === 1 ? '' : 's'}` : 'Everything in that backup is already here'); go('');
+  const drop = [...recipes.values()].filter((r) => r.id.startsWith('starter-') && !r.updated && !inFile.has(r.id) && !put.has(r.id));
+  const photos = [...new Set([...put.values()].flatMap(photoIds))].filter((id) => !thumbs.has(id) && d.photos.has(id)).map((id) => d.photos.get(id)), before = structuredClone(S);
+  d.have.forEach(addHave); S.aisles = { ...d.aisles, ...S.aisles }; S.mine = { ...d.mine, ...S.mine }; guessNames = null; S.apart = [...new Set([...S.apart, ...d.apart])];
+  if (!S.list.ids.length && !S.list.extra.length) S.list = { ...d.list, ids: [...new Set(d.list.ids.map((id) => at.get(id) || id))] };
+  try { await write((t) => { photos.forEach((p) => t.photos.put(p)); drop.forEach((r) => t.recipes.delete(r.id)); put.forEach((r) => t.recipes.put(r)); changed(t); }); } catch (e) { S = before; return failed(e); }
+  drop.forEach((r) => recipes.delete(r.id)); photos.forEach(addThumb); put.forEach((r) => recipes.set(r.id, r));
+  go(''); const n = adds.length, u = put.size - n - kept, said = [n && `${n} added`, kept && `${kept} kept as versions`, !n && !kept && u > 0 && 'Cooking dates, notes and photos combined'].filter(Boolean).join(', ') || 'Everything in that backup is already here';
+  toast(said); if (n) { const { joined } = await reviewAlike(adds.map((r) => r.id)); if (joined) { toast(`${said}, ${joined} merged`); render(true); } }
 }
 
 /* ---------- taps ---------- */
@@ -851,6 +975,16 @@ const ACT = {
     toast(`${r.version} is now the default`); render(true);
   },
   versionSheet: () => versionSheet(current()),
+  mergeSheet: () => mergeSheet(current()),
+  mergePick: (b) => { const x = recipes.get(b.dataset.id); closeSheet(); mergeAsk(current(), x); },
+  splitOff: async () => {
+    const r = current(), left = versions(r).filter((v) => v !== r), name = title(r); if (!await confirmSheet('Make it its own recipe?', `It will be called ${name}. The other version${left.length > 1 ? 's stay' : ' stays'} where ${left.length > 1 ? 'they are' : 'it is'}.`, 'Split it off', 'Cancel')) return;
+    // The group can be named after this recipe's own id, so the ones left behind may need a new one.
+    const { group, version, main, ...own } = r, g = group === r.id ? left[0].id : group; S.apart.push([r.id, g].sort().join(' '));
+    try { await saveRecipe({ ...own, name }, [], left.map((v) => ({ ...v, group: g, main: v === mainOf(left) }))); } catch (e) { return failed(e); }
+    toast('Now its own recipe'); render(true);
+  },
+  findAlike: async () => { const firsts = new Map(sorted().map((r) => [groupKey(r), r.id])), { asked, joined } = await reviewAlike([...firsts.values()]); toast(joined ? `Merged ${joined}` : asked ? 'Nothing was merged' : 'No look-alikes found'); render(true); },
   version: (b) => { if (b.dataset.id !== route[1]) { history.replaceState(history.state, '', '#/r/' + b.dataset.id); render(true); } },
   rowAdd: (b) => { const box = $(`[data-rows=${b.dataset.v}]`), empty = [...box.children].find(rowEmpty); if (empty) return rowFocus(empty); box.insertAdjacentHTML('beforeend', rowHtml(b.dataset.v, '')); rowFocus(box.lastElementChild); syncRows(box); },
   rowDrop: (b) => { const el = b.closest('.item'), box = el.parentNode; if (box.children.length > 1) el.remove(); else el.outerHTML = rowHtml(box.dataset.rows, ''); syncRows(box); },
@@ -866,6 +1000,10 @@ const ACT = {
   timerPause: (b) => { pauseTimer(timer(b)); timersChanged(); },
   timerMore: (b) => { const t = timer(b); if (t.left != null) t.left += 60000; else t.end = Math.max(t.end, Date.now()) + 60000; timersChanged(); },
   timerStop: (b) => { S.timers = S.timers.filter((t) => t.id !== b.dataset.id); timersChanged(); },
+  tagSet: (b) => { const t = b.dataset.v, L = formState.v.tags, off = L.filter((x) => lowTag(x) !== lowTag(t)); setTags(off.length < L.length ? off : [...L, t]); $(`#tagPick [data-v="${CSS.escape(t)}"]`)?.focus(); },
+  tagAdd: () => { const box = $('#newTag'), L = box.value.split(',').map(tidyTag).filter(Boolean); if (L.length) setTags(joinTags(formState.v.tags, L)); box.value = ''; box.focus(); },
+  tagFilter: (b) => { const t = b.dataset.v, on = !ui.tags.includes(t); ui.tags = on ? [...ui.tags, t] : ui.tags.filter((x) => x !== t); b.setAttribute('aria-pressed', on); $('#cards').innerHTML = cards(); },
+  tagGo: (b) => { ui.tags = usedTags().filter((t) => lowTag(t) === lowTag(b.dataset.v)); ui.cat = 'All'; ui.q = ''; go(''); },
   section: (b) => { formState.v.section = b.dataset.v; formState.dirty = true; b.parentNode.querySelectorAll('.chip').forEach((c) => c.setAttribute('aria-pressed', c === b)); saveDraft(); },
   closeForm: async () => { if (formState.dirty && !await confirmSheet('Leave without saving?', 'What you typed will be lost.', 'Leave', 'Keep editing')) return; endForm(); saveState(); back(); },
   delete: async () => {
@@ -874,7 +1012,16 @@ const ACT = {
     try { await write((t) => { t.recipes.delete(r.id); photoIds(r).forEach((id) => t.photos.delete(id)); S.list.ids = S.list.ids.filter((x) => x !== r.id); changed(t); }); } catch (e) { return failed(e); }
     photoIds(r).forEach(dropThumb); recipes.delete(r.id); toast('Deleted'); history.replaceState(null, '', left.length ? '#/r/' + mainOf(left).id : '#/'); render();
   },
-  keep: async () => { const r = { ...shared.r, id: uid(), fav: false, photo: null, made: [], created: Date.now() }; try { await saveRecipe(r); } catch (e) { return failed(e); } toast('Saved to your recipes'); history.replaceState(history.state, '', '#/r/' + r.id); render(); },
+  keep: async () => {
+    const r = { ...shared.r, id: uid(), fav: false, photo: null, made: [], created: Date.now() }, open = (id) => { history.replaceState(history.state, '', '#/r/' + id); render(); };
+    const mine = [...recipes.values()].find((x) => sameRecipe(x, r) && Kitchen.alike(x, r)); let into = [];
+    if (mine) { const v = await choose('You already have this one', `<p>${esc(title(mine))} has the same ingredients and steps.</p>`, [['open', 'Open mine', 'btn red'], ['copy', 'Save another copy'], ['', 'Cancel', 'link']]); if (!v) return; if (v === 'open') return open(mine.id); } else {
+      const j = await askJoin(r); if (!j) return;
+      if (j.base) { const { old, added } = joinAs(j.base, [r]); Object.assign(r, added[0]); into = old; }
+    }
+    try { await saveRecipe(r, [], into); } catch (e) { return failed(e); }
+    toast(into.length ? `Added to ${r.name} as ${r.version}` : 'Saved to your recipes'); open(r.id);
+  },
   copyLink: async () => { try { await navigator.clipboard.writeText(location.href); toast('Link copied'); } catch { toast('The link could not be copied.'); } },
   saveBackup, notNow: () => { S.backup.asked = Date.now(); saveState(); ui.due = false; go(''); },
 };
@@ -906,6 +1053,7 @@ document.addEventListener('submit', (e) => {
   saveState(); render(true); $('#' + input.id).focus();
 });
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.id === 'newTag') { e.preventDefault(); return ACT.tagAdd(); }
   const t = e.target, el = t.closest?.('.item');
   if (e.key === 'Enter' && t.dataset && isAmt(t)) {
     e.preventDefault(); const best = Kitchen.measure(t.value) === null && $('[data-act=useAmt]', guessBox(t)); // "2 tb" and Enter gives 2 tbsp

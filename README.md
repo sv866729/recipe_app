@@ -7,6 +7,9 @@ A recipe app that runs in the browser and works offline. Plain HTML, CSS and Jav
 - Ingredients have a separate amount and name
 - Ingredients and steps can be marked optional
 - A recipe can have versions, such as v1 and v2 or alcoholic and non-alcoholic, with one set as the default
+- Tags such as Vegan or Daniel fast, or any she types, to filter by
+- Look-alike recipes can be merged into versions of one, and are offered as versions when added, shared or restored
+- Restoring a backup adds to what is on the device and never replaces it
 - Timers: a step that mentions a time gets a Start button, more can be added to any step, and the countdown stays on screen everywhere in the app
 - Pick recipes and get one shopping list, added up and grouped by store section. Ticked things go into the pantry with one tap
 - Share a recipe from an iPhone as a link. The recipe travels inside the link itself, without its photo or notes
