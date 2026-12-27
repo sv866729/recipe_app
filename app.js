@@ -48,6 +48,7 @@ const ICON = {
   cart: '<path d="M3 4h3l2 11h10l2-8H7"/><circle cx="9" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/>', plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7"/>', cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', save: '<path d="M12 4v11M8 11l4 4 4-4M5 19h14"/>', left: '<path d="M15 5l-7 7 7 7"/>',
   edit: '<path d="M4 20l1-5L16 4l4 4L9 19z"/>', share: '<path d="M12 15V4M8 7l4-4 4 4M6 11H5v9h14v-9h-1"/>', clock: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>', pause: '<path d="M9 6v12M15 6v12"/>', play: '<path d="M8 5l11 7-11 7z"/>',
+  star: '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z"/>',
   heart: '<path d="M12 20s-8-5-8-11a4.4 4.4 0 0 1 8-2.6A4.4 4.4 0 0 1 20 9c0 6-8 11-8 11z"/>',
 };
 const ic = (n, c = '') => `<svg viewBox="0 0 24 24" aria-hidden="true"${c && ` class="${c}"`}>${ICON[n]}</svg>`;
@@ -60,11 +61,12 @@ function ago(s) {
 const lastMade = (r) => (r.made.length ? 'Made ' + ago(r.made[0].date) : 'Not made yet');
 // Versions of a recipe are recipes of their own that share a group, oldest first.
 const versions = (r) => (r.group ? [...recipes.values()].filter((x) => x.group === r.group).sort((a, b) => a.created - b.created) : [r]);
+// The version that opens from the recipes screen: the one she chose, or else the oldest.
+const mainOf = (V) => V.filter((v) => v.main).sort((a, b) => b.updated - a.updated)[0] || V[0];
 const title = (r) => (r.version && versions(r).length > 1 ? `${r.name} (${r.version})` : r.name);
 const isStarterPhoto = (id) => Object.hasOwn(STARTER_PHOTOS, id);
-const ownCover = (r) => r.photo || r.made.find((m) => m.photo)?.photo || (isStarterPhoto(r.id) ? r.id : null);
-// A version without a photo borrows one from another version.
-const cover = (r) => ownCover(r) || versions(r).map(ownCover).find(Boolean) || null;
+// Each version shows only its own photo.
+const cover = (r) => r.photo || r.made.find((m) => m.photo)?.photo || (isStarterPhoto(r.id) ? r.id : null);
 // Her own photos come from storage. The ones that came with the app are ordinary files.
 const photoUrl = (id) => thumbs.get(id) || (id && Object.hasOwn(STARTER_PHOTOS, id) ? `photos/${id.slice(8)}.jpg` : '');
 const pic = (id, alt = '') => (photoUrl(id) ? `<img src="${photoUrl(id)}" loading="lazy" alt="${esc(alt)}">` : '');
@@ -158,8 +160,8 @@ function home() {
 }
 function cards() {
   const fits = (r) => (ui.cat === 'All' || (ui.cat === 'Favorites' ? r.fav : r.section === ui.cat)) && Kitchen.finds(ui.q, `${r.name} ${r.version || ''} ${r.ingredients.join(' ')}`);
-  // One card per recipe. It opens the first version that fits the search.
-  const seen = new Set(), L = sorted().filter((r) => fits(r) && !(r.group && (seen.has(r.group) || !seen.add(r.group)))).map((r) => versions(r).find(fits));
+  // One card per recipe. It opens the default version, or the first one that fits the search.
+  const seen = new Set(), L = sorted().filter((r) => fits(r) && !(r.group && (seen.has(r.group) || !seen.add(r.group)))).map((r) => { const V = versions(r), m = mainOf(V); return fits(m) ? m : V.find(fits); });
   if (!L.length) return `<div class="empty stack">${recipes.size ? '<p>No recipes match that.</p>' : `<p>No recipes yet.</p><a class="btn red" href="#/add">${ic('plus')}Add a recipe</a>`}</div>`;
   const card = (r) => { const p = pic(cover(r)), V = versions(r), last = V.map((v) => v.made[0]).filter(Boolean).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 1); return `<a class="card ${color(r)} ${p ? '' : 'bare'}" href="#/r/${esc(r.id)}">${p}${V.some((v) => v.fav) ? ic('heart', 'fav') : ''}<span class="t"><span class="big">${esc(r.name)}</span><small><b>${V.length > 1 ? V.length + ' versions' : esc(r.time)}</b>${lastMade({ made: last })}</small></span></a>`; };
   return `<div class="cards">${L.map(card).join('')}</div>`;
@@ -174,7 +176,7 @@ function recipePage(id) {
   return `<div class="recipe"><div>
     ${p ? `<div class="hero"><img id="full" src="${fullUrl?.id === p ? fullUrl.url : photoUrl(p)}" alt="Photo of ${esc(r.name)}">${tools}</div>
     <div class="name ${color(r)}"><h1>${esc(r.name)}</h1>${facts(r) ? `<p>${facts(r)}</p>` : ''}</div>` : poster(r, tools)}
-    ${V.length > 1 ? `<div class="vers" role="group" aria-label="Versions">${V.map((v) => `<button class="chip" data-act="version" data-id="${esc(v.id)}" aria-pressed="${v === r}">${esc(v.version || 'Original')}</button>`).join('')}<button class="chip add" data-act="versionSheet" aria-label="Add a version">${ic('plus')}</button></div>` : ''}
+    ${V.length > 1 ? `<div class="vers" role="group" aria-label="Versions">${V.map((v) => `<button class="chip" data-act="version" data-id="${esc(v.id)}" aria-pressed="${v === r}">${v === mainOf(V) ? ic('star', 'main') : ''}${esc(v.version || 'Original')}${v === mainOf(V) ? '<span class="sr"> (default)</span>' : ''}</button>`).join('')}<button class="chip add" data-act="versionSheet" aria-label="Add a version">${ic('plus')}</button>${r === mainOf(V) ? '<p>This is the default. It opens first.</p>' : '<button class="link" data-act="setMain">Set as default</button>'}</div>` : ''}
     ${r.note ? `<div class="note ${color(r) === 'yellow' ? 'white' : 'yellow'}"><b>Next time:</b> ${esc(r.note)}</div>` : ''}
     </div><div class="wrap">
     <div class="seg"><button data-act="side" data-v="I" aria-pressed="${I}">Ingredients</button><button data-act="side" data-v="S" aria-pressed="${!I}">Steps</button></div>
@@ -437,7 +439,7 @@ async function addVersion(f) {
   if (!label || now === '') return toast('Give each version a name.');
   if (V.some((v) => sameLabel(v === r && now ? now : v.version, label))) return toast('Two versions can\'t have the same name.');
   // Photos and cooking dates stay with the version they belong to.
-  const next = { ...structuredClone(r), id: uid(), group: r.group || r.id, version: label, fav: false, photo: null, made: [], created: Math.max(Date.now(), ...V.map((v) => v.created + 1)) };
+  const next = { ...structuredClone(r), id: uid(), group: r.group || r.id, version: label, main: false, fav: false, photo: null, made: [], created: Math.max(Date.now(), ...V.map((v) => v.created + 1)) };
   try { await saveRecipe(next, [], now ? [{ ...r, group: next.group, version: now }] : []); } catch (e) { return failed(e); }
   closeSheet(); history.replaceState(history.state, '', '#/r/' + next.id); go('edit/' + next.id);
 }
@@ -581,7 +583,7 @@ function clean(data) {
   for (const p of Array.isArray(data.photos) ? data.photos : []) if (okId(p?.id) && p.type === 'image/jpeg' && typeof p.full === 'string' && typeof p.thumb === 'string') photos.set(p.id, { id: p.id, type: p.type, full: unb64(p.full), thumb: unb64(p.thumb) });
   const photo = (id) => (photos.has(id) ? id : null);
   const list = data.recipes.filter((r) => okId(r?.id) && str(r.name).trim()).map((r) => ({
-    id: r.id, ...(okId(r.group) && { group: r.group, version: str(r.version, 40) }), name: str(r.name, 200), section: SECTIONS[r.section] ? r.section : 'Other', serves: str(r.serves, 120), time: str(r.time, 120), ingredients: strs(r.ingredients), steps: strs(r.steps), note: str(r.note), fav: r.fav === true, photo: photo(r.photo),
+    id: r.id, ...(okId(r.group) && { group: r.group, version: str(r.version, 40), main: r.main === true }), name: str(r.name, 200), section: SECTIONS[r.section] ? r.section : 'Other', serves: str(r.serves, 120), time: str(r.time, 120), ingredients: strs(r.ingredients), steps: strs(r.steps), note: str(r.note), fav: r.fav === true, photo: photo(r.photo),
     made: (Array.isArray(r.made) ? r.made : []).filter((m) => okId(m?.id) && /^\d{4}-\d\d-\d\d$/.test(m.date)).map((m) => ({ id: m.id, date: m.date, photo: photo(m.photo) })).sort((a, b) => b.date.localeCompare(a.date)), created: num(r.created), updated: num(r.updated) }));
   const L = data.list || {};
   return { photos, recipes: list, have: strs(data.have), list: { ids: strs(L.ids), got: Object.fromEntries(Object.entries(L.got || {}).filter(([, v]) => v === true)), out: Object.fromEntries(Object.entries(L.out || {}).filter(([, v]) => v === true)), extra: (Array.isArray(L.extra) ? L.extra : []).filter((x) => okId(x?.id) && str(x.text)).map((x) => ({ id: x.id, text: str(x.text, 200) })) } };
@@ -647,6 +649,11 @@ const ACT = {
     t.value = n; t.focus(); t.setSelectionRange(n.length, n.length); if (el) syncRows(el.parentNode);
   },
   rowOpt: (b) => { const el = b.closest('.item'); setOpt(el, !el.dataset.opt); syncRows(el.parentNode); },
+  setMain: async () => {
+    const r = current();
+    try { await saveRecipe({ ...r, main: true }, [], versions(r).filter((v) => v !== r && v.main).map((v) => ({ ...v, main: false }))); } catch (e) { return failed(e); }
+    toast(`${r.version} is now the default`); render(true);
+  },
   versionSheet: () => versionSheet(current()),
   version: (b) => { if (b.dataset.id !== route[1]) { history.replaceState(history.state, '', '#/r/' + b.dataset.id); render(true); } },
   rowAdd: (b) => { const box = $(`[data-rows=${b.dataset.v}]`), empty = [...box.children].find(rowEmpty); if (empty) return rowFocus(empty); box.insertAdjacentHTML('beforeend', rowHtml(b.dataset.v, '')); rowFocus(box.lastElementChild); syncRows(box); },
@@ -668,7 +675,7 @@ const ACT = {
     const r = current(), left = versions(r).filter((v) => v !== r); if (!await confirmSheet(left.length ? 'Delete this version?' : 'Delete this recipe?', `${title(r)}, its photos and the days you made it will be gone for good.${left.length ? ' The other versions stay.' : ''}`, 'Delete')) return;
     endForm();
     try { await write((t) => { t.recipes.delete(r.id); photoIds(r).forEach((id) => t.photos.delete(id)); S.list.ids = S.list.ids.filter((x) => x !== r.id); changed(t); }); } catch (e) { return failed(e); }
-    photoIds(r).forEach(dropThumb); recipes.delete(r.id); toast('Deleted'); history.replaceState(null, '', left.length ? '#/r/' + left[0].id : '#/'); render();
+    photoIds(r).forEach(dropThumb); recipes.delete(r.id); toast('Deleted'); history.replaceState(null, '', left.length ? '#/r/' + mainOf(left).id : '#/'); render();
   },
   keep: async () => { const r = { ...shared.r, id: uid(), fav: false, photo: null, made: [], created: Date.now() }; try { await saveRecipe(r); } catch (e) { return failed(e); } toast('Saved to your recipes'); history.replaceState(history.state, '', '#/r/' + r.id); render(); },
   copyLink: async () => { try { await navigator.clipboard.writeText(location.href); toast('Link copied'); } catch { toast('The link could not be copied.'); } },
