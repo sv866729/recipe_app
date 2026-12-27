@@ -162,3 +162,11 @@ test('sections she picked win over the word lists', () => {
   assert.equal(by('1 lb Paper Towel', { 'paper towel': 'Pantry' }), 'Pantry'); assert.equal(by('constructor'), 'Everything else');
   for (const [n, a] of [['butter lettuce', 'Produce'], ['firm tofu', 'Produce'], ['dragon fruit', 'Produce'], ['chicken bouillon', 'Pantry'], ['dried apricots', 'Pantry'], ['fennel seeds', 'Pantry'], ['2 tbsp butter', 'Dairy and eggs']]) assert.equal(by(n), a, n);
 });
+
+test('the shopping list tells what is in the pantry from basics like salt', () => {
+  const L = K.shopping([{ name: 'Tacos', ingredients: ['2\tonions', '1 tsp\tsalt', '1 lb\tground beef'] }], ['onion']);
+  const got = (k) => { const i = L.find((x) => x.key === k); return [i.have, i.atHome]; };
+  assert.deepEqual(got('onion'), [true, true]);
+  assert.deepEqual(got('salt'), [false, true]);
+  assert.deepEqual(got('ground beef'), [false, false]);
+});

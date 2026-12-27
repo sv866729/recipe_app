@@ -202,7 +202,7 @@ const Kitchen = (() => {
     }
   }
 
-  // One line per ingredient across all the recipes: [{ key, text, aisle, dishes, atHome }]
+  // One line per ingredient across all the recipes: [{ key, text, aisle, dishes, have, atHome }]; have is in the pantry, atHome also counts salt and oil
   // sections: { key: section } for the ones she sorted herself. They win over the word lists.
   function shopping(recipes, have, sections = {}) {
     const got = have.map(tokens), all = new Map();
@@ -211,7 +211,7 @@ const Kitchen = (() => {
       if (!it.key) continue;
       const key = (it.unit === 'can' ? 'canned ' : '') + it.key; // canned and fresh tomatoes are two things to buy
       let e = all.get(key);
-      if (!e) all.set(key, e = { key, name: it.name, sums: new Map(), dishes: [], optional: true, aisle: Object.hasOwn(sections, key) ? sections[key] : aisle(it), atHome: isStaple(it) || got.some((h) => same(h, it.tokens)) });
+      if (!e) all.set(key, e = { key, name: it.name, sums: new Map(), dishes: [], optional: true, aisle: Object.hasOwn(sections, key) ? sections[key] : aisle(it), have: got.some((h) => same(h, it.tokens)), staple: isStaple(it) });
       if (!it.optional) e.optional = false; // needed by one recipe is needed
       if (it.qty !== null) e.sums.set(it.unit, (e.sums.get(it.unit) || 0) + it.qty);
       if (!e.dishes.includes(r.name)) e.dishes.push(r.name);
@@ -222,7 +222,7 @@ const Kitchen = (() => {
       const only = e.sums.size === 1 && e.sums.has('') && e.sums.get('') > 1.02;
       const name = only ? plural(e.name) : e.name;
       const text = parts.length ? parts.join(' + ') + ' ' + name : name.charAt(0).toUpperCase() + name.slice(1);
-      return { key: e.key, name: e.name.toLowerCase(), text, aisle: e.aisle, dishes: e.dishes, atHome: e.atHome, optional: e.optional };
+      return { key: e.key, name: e.name.toLowerCase(), text, aisle: e.aisle, dishes: e.dishes, have: e.have, atHome: e.have || e.staple, optional: e.optional };
     });
   }
 

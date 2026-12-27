@@ -362,19 +362,20 @@ function listItems() {
 function toBuy() {
   const many = listed().length > 1;
   return [...listItems().buy.map((i) => ({ k: i.key, key: i.key, name: i.name, text: i.text, aisle: i.aisle, optional: i.optional, note: [i.optional && 'Optional', many && i.dishes.join(', ')].filter(Boolean).join(', ') })),
-    ...S.list.extra.map((x) => { const i = Kitchen.shopping([{ name: '', ingredients: [x.text] }], [], S.aisles)[0]; return { k: '+' + x.id, key: i?.key, name: i?.name || x.text, text: x.text, aisle: i?.aisle || 'Everything else', note: '' }; })];
+    ...S.list.extra.map((x) => { const i = Kitchen.shopping([{ name: '', ingredients: [x.text] }], S.have, S.aisles)[0]; return { k: '+' + x.id, key: i?.key, name: i?.name || x.text, text: x.text, aisle: i?.aisle || 'Everything else', note: i?.have ? 'You have this' : '' }; })];
 }
 function moveSheet(k) {
   const it = toBuy().find((i) => i.k === k); if (!it) return;
   sheet(`<h2>Where do you find ${esc(it.name)}?</h2><p>The app remembers this for next time.</p><div class="places" role="group" aria-label="Store section">${Kitchen.ORDER.map((a) => `<button class="line ${a === it.aisle ? 'on' : ''}" data-act="moveTo" data-k="${esc(it.key)}" data-n="${esc(it.name)}" data-v="${a}" aria-pressed="${a === it.aisle}"><span>${a}</span>${a === it.aisle ? ic('check') : ''}</button>`).join('')}</div><button class="btn" data-act="closeSheet" style="margin-top:18px">Cancel</button>`);
 }
 function listPage() {
-  const L = listed(), { home: athome } = listItems(), buy = toBuy(), item = ({ k, key, name, text, note }) => `<div class="buy"><button class="line ${S.list.got[k] ? 'done' : ''}" data-act="got" data-k="${esc(k)}" aria-pressed="${!!S.list.got[k]}"><i>${ic('check')}</i><span>${esc(text)}</span>${note ? `<em>${esc(note)}</em>` : ''}</button>${key ? `<button class="dots" data-act="move" data-k="${esc(k)}" aria-label="Move ${esc(name)} to another section">${ic('dots')}</button>` : ''}</div>`;
+  const L = listed(), { home: athome } = listItems(), have = athome.filter((i) => i.have), basics = athome.filter((i) => !i.have), chips = (l) => `<div class="wrapchips">${l.map((i) => `<button class="chip" data-act="outOf" data-k="${esc(i.key)}" aria-label="Buy ${esc(i.text)}">${esc(i.text)}</button>`).join('')}</div>`, buy = toBuy(), item = ({ k, key, name, text, note }) => `<div class="buy"><button class="line ${S.list.got[k] ? 'done' : ''}" data-act="got" data-k="${esc(k)}" aria-pressed="${!!S.list.got[k]}"><i>${ic('check')}</i><span>${esc(text)}</span>${note ? `<em>${esc(note)}</em>` : ''}</button>${key ? `<button class="dots" data-act="move" data-k="${esc(k)}" aria-label="Move ${esc(name)} to another section">${ic('dots')}</button>` : ''}</div>`;
   const any = L.length || S.list.extra.length;
   return `<div class="head yellow"><h1>Shopping</h1>${any ? sq(navigator.share ? 'Send this list' : 'Copy this list', 'share', 'sendList') : ''}</div>
     ${L.length ? `<div class="dishes">${L.map((r) => pic(cover(r))).filter(Boolean).slice(0, 3).join('')}<span>${esc(L.map(title).join(', '))}</span></div>` : ''}
     <div class="wrap">
-    ${athome.length ? `<div class="home green"><p><b>Check at home.</b> Tap anything you're out of to put it on the list.</p><div class="wrapchips">${athome.map((i) => `<button class="chip" data-act="outOf" data-k="${esc(i.key)}">${esc(i.text)}</button>`).join('')}</div></div>` : ''}
+    ${have.length ? `<div class="home green"><h2>You have</h2><p>These are in <button class="link" data-act="toPantry" style="min-height:0;padding:0">your pantry</button>, so they're not on the list. Tap one to buy it anyway.</p>${chips(have)}</div>` : ''}
+    ${basics.length ? `<div class="home"><p><b>Basics.</b> Most kitchens have these. Tap one if you're out.</p>${chips(basics)}</div>` : ''}
     <div class="lists">${Kitchen.ORDER.map((a) => { const g = buy.filter((i) => i.aisle === a); return g.length ? `<section class="group"><h2>${a}</h2>${g.map(item).join('')}</section>` : ''; }).join('')}</div>
     ${buy.length ? `<p class="movehint">In the wrong section? Tap ${ic('dots')} to move it.</p>` : ''}
     ${any ? '' : '<p style="font-size:17px;padding:20px 0 4px">Pick the recipes you want to make, and everything you need gets added up here.</p>'}
@@ -751,6 +752,7 @@ const ACT = {
   },
   unmake: async (b) => { const r = current(), m = r.made.find((x) => x.id === b.dataset.id); closeSheet(); if (await confirmSheet('Remove this day?', `${short(m.date)} comes off this recipe${m.photo && m.photo !== r.photo ? ', along with its photo' : ''}.`, 'Remove')) await update({ ...r, made: r.made.filter((x) => x !== m) }); },
   shopThis: () => { if (!S.list.ids.includes(route[1])) setList([...S.list.ids, route[1]]); go('list'); },
+  toPantry: () => { ui.make = false; go('have'); },
   pantrySide: (b) => { ui.make = !!b.dataset.v; render(); $('.seg [aria-pressed=true]').focus({ preventScroll: true }); },
   haveAdd: (b) => { ui.quick = true; addHave(b.dataset.v); saveState(); render(true); },
   haveDrop: (b) => { S.have.splice(+b.dataset.i, 1); saveState(); render(true); },
