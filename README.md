@@ -3,7 +3,7 @@
 A recipe app that runs in the browser and works offline. Plain HTML, CSS and JavaScript, with no build step.
 
 - Recipes with photos, sections, favorites, "next time" notes and the days each one was made
-- What can I make? Type what is in the kitchen and see which recipes it covers
+- A pantry that remembers what is in the kitchen, sorted by section, and shows which recipes it covers
 - Ingredients have a separate amount and name
 - Ingredients and steps can be marked optional
 - A recipe can have versions, such as v1 and v2 or alcoholic and non-alcoholic, with one set as the default
