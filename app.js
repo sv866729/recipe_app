@@ -22,7 +22,7 @@ const write = (fn) => new Promise((ok, no) => {
 });
 
 const recipes = new Map(), thumbs = new Map();
-let S = { have: [], list: { ids: [], got: {}, out: {}, extra: [] }, backup: { last: null, asked: null, changed: 0 }, started: false, tipOff: false, timers: [], aisles: {} };
+let S = { have: [], list: { ids: [], got: {}, out: {}, extra: [] }, backup: { last: null, asked: null, changed: 0 }, started: false, tipOff: false, timers: [], aisles: {}, mine: {} };
 const ui = { cat: 'All', q: '', side: 'I', ticks: {}, pick: null, scroll: {}, quick: false, groups: { 'From your recipes': true, Vegetables: true } };
 let route = [''], formState = null, fullUrl = null, shareLink = null, shared = null, backupFile = null, seq = 0;
 
@@ -254,9 +254,45 @@ function poster(r, top) {
 // Every ingredient the app knows, once each: the everyday lists first, then what her recipes use.
 function knownNames() {
   const all = new Map(), add = (n) => { const k = Kitchen.keyOf(n); if (k && n.length < 40 && !all.has(k)) all.set(k, n.toLowerCase()); };
-  Object.values(COMMON).flat().forEach(add);
+  Object.values(pantry()).flat().forEach(add);
   for (const r of recipes.values()) for (const l of r.ingredients) add(Kitchen.parse(l).name);
   return all;
+}
+/* Ingredients she adds are kept for good in S.mine as { key: { name, group } }, in the group she picks.
+   The group also decides the store section on the shopping list. */
+const GROUPS = [...Object.keys(COMMON), 'Other'];
+const STORE = { Vegetables: 'Produce', Fruit: 'Produce', 'Fresh herbs': 'Produce', Meat: 'Meat and fish', 'Fish and seafood': 'Meat and fish', 'Dairy and eggs': 'Dairy and eggs', 'Bread and tortillas': 'Bread and tortillas', Frozen: 'Frozen', Other: 'Everything else' };
+const storeOf = (g) => STORE[g] || 'Pantry';
+const BUILT_IN = new Set(Object.values(COMMON).flat().map(Kitchen.keyOf));
+const ownIn = (g) => Object.values(S.mine).filter((x) => x.group === g).map((x) => x.name);
+const pantry = () => Object.fromEntries(GROUPS.map((g) => [g, [...ownIn(g).sort(), ...(COMMON[g] || [])]]));
+const nameOf = (l) => Kitchen.parse(l).name.toLowerCase();
+const isNew = (n) => { const k = Kitchen.keyOf(n); return !!k && n.length < 40 && !BUILT_IN.has(k) && !Object.hasOwn(S.mine, k); };
+// A likely group: the one holding a similar ingredient, or else the first that shares its store section.
+function guessGroup(n) {
+  const t = Kitchen.tokens(n), a = Kitchen.shopping([{ name: '', ingredients: ['\t' + n] }], [], S.aisles)[0]?.aisle;
+  const near = Object.entries(COMMON).find(([g, items]) => storeOf(g) === a && items.some((i) => Kitchen.tokens(i).at(-1) === t.at(-1)));
+  return near ? near[0] : a && !['Everything else', 'Pantry'].includes(a) ? GROUPS.find((g) => storeOf(g) === a) : null;
+}
+function askGroup(n, now, no) {
+  return new Promise((ok) => {
+    const g0 = now || guessGroup(n);
+    sheet(`<h2>Where does ${esc(n)} go?</h2><p>${now ? 'Pick a new section.' : `It stays in your ingredients for good.${g0 ? ' My guess is in yellow.' : ''}`}</p><div class="wrapchips places2" role="group" aria-label="Section">${GROUPS.map((g) => `<button class="chip ${g === g0 ? 'yellow' : ''}" value="${esc(g)}">${esc(g)}</button>`).join('')}</div><button class="btn" style="margin-top:18px">${no}</button>`);
+    const d = $('#dlg'); let v = null; d.querySelectorAll('button').forEach((b) => { b.onclick = () => { v = b.value || null; d.close(); }; });
+    const closed = () => { if (d.open) return; d.removeEventListener('close', closed); ok(v); }; d.addEventListener('close', closed);
+  });
+}
+function keepOwn(n, group) { const k = Kitchen.keyOf(n); S.mine[k] = { name: n, group }; S.aisles[k] = storeOf(group); ui.groups[group] = true; guessNames = null; saveState(); }
+// Ask about each ingredient the app has not seen before. Saying no stops asking.
+async function askNew(names) {
+  const fresh = [...new Map(names.filter(isNew).map((n) => [Kitchen.keyOf(n), n])).values()]; let kept = 0;
+  for (const [i, n] of fresh.entries()) { const g = await askGroup(n, null, i < fresh.length - 1 ? 'Skip these' : 'Just this once'); if (!g) break; keepOwn(n, g); kept++; }
+  if (kept) toast(kept > 1 ? `${kept} ingredients saved` : `Saved to ${S.mine[Kitchen.keyOf(fresh[0])].group}`);
+  return kept;
+}
+function ownSheet() {
+  const L = Object.entries(S.mine).sort((a, b) => a[1].name.localeCompare(b[1].name)); if (!L.length) return closeSheet();
+  sheet(`<h2>Your ingredients</h2><p>Tap one to change its section.</p><div class="places">${L.map(([k, x]) => `<div class="buy"><button class="line" data-act="ownMove" data-k="${esc(k)}"><span>${esc(x.name)}</span><em>${esc(x.group)}</em></button><button class="dots" data-act="ownDrop" data-k="${esc(k)}" aria-label="Remove ${esc(x.name)}">${ic('x')}</button></div>`).join('')}</div><button class="btn" data-act="closeSheet" style="margin-top:18px">Done</button>`);
 }
 const hasIt = (n) => S.have.some((h) => Kitchen.keyOf(h) === Kitchen.keyOf(n));
 function addHave(n) { if (!hasIt(n)) S.have.push(n.toLowerCase()); }
@@ -286,14 +322,15 @@ function guess(t) {
 
 function havePage() {
   // Ingredients from her own recipes that the everyday lists don't already cover.
-  const known = Object.values(COMMON).flat().map(Kitchen.tokens), mine = new Map();
+  const known = Object.values(pantry()).flat().map(Kitchen.tokens), mine = new Map();
   for (const r of recipes.values()) if (r.updated) for (const l of r.ingredients) { const it = Kitchen.parse(l); if (it.key && it.name.length < 40 && !mine.has(it.key) && !Kitchen.isStaple(it) && !known.some((t) => Kitchen.same(t, it.tokens))) mine.set(it.key, it.name.toLowerCase()); }
-  const quick = Object.entries({ ...(mine.size && { 'From your recipes': [...mine.values()].sort() }), ...COMMON }).map(([g, items]) => { const left = items.filter((i) => !hasIt(i)); return left.length ? `<details class="sub" data-g="${esc(g)}" ${ui.groups[g] ? 'open' : ''}><summary>${esc(g)}<small>${left.length}</small></summary><div class="wrapchips">${left.map((i) => `<button class="chip" data-act="haveAdd" data-v="${esc(i)}">${ic('plus')}${esc(i)}</button>`).join('')}</div></details>` : ''; }).join('');
+  const quick = Object.entries({ ...(mine.size && { 'From your recipes': [...mine.values()].sort() }), ...pantry() }).map(([g, items]) => { const left = items.filter((i) => !hasIt(i)); return left.length ? `<details class="sub" data-g="${esc(g)}" ${ui.groups[g] ? 'open' : ''}><summary>${esc(g)}<small>${left.length}</small></summary><div class="wrapchips">${left.map((i) => `<button class="chip" data-act="haveAdd" data-v="${esc(i)}">${ic('plus')}${esc(i)}</button>`).join('')}</div></details>` : ''; }).join('');
   const found = [...recipes.values()].map((r) => ({ r, ...Kitchen.match(r, S.have) })).filter((f) => f.hit.length).sort((a, b) => a.need.length - b.need.length || b.hit.length - a.hit.length || a.r.name.localeCompare(b.r.name));
   return `<div class="head blue"><h1>What can I make?</h1></div>
     <div class="panel"><form class="row" data-form="have"><input id="have" type="text" data-guess placeholder="Type an ingredient" aria-label="Add an ingredient you have" autocomplete="off" autocapitalize="none" enterkeyhint="done"><button class="chip" style="background:#000;color:#fff;min-height:50px;padding:0 20px">Add</button></form><div class="guesses"></div>
     ${S.have.length ? `<div class="wrapchips">${S.have.map((h, i) => `<button class="chip" data-act="haveDrop" data-i="${i}" aria-label="Remove ${esc(h)}">${esc(h)}${ic('x')}</button>`).join('')}</div>` : ''}
     <details id="quick" ${ui.quick || !S.have.length ? 'open' : ''}><summary>Tap to add everyday things</summary><div>${quick}</div></details>
+    ${Object.keys(S.mine).length ? '<button class="link" data-act="own" style="min-height:44px;padding:0;justify-self:start;text-align:left">Edit my ingredients</button>' : ''}
     <p style="font-size:15px">Salt, pepper, oil and water don't count.${S.have.length > 1 ? ' <button class="link" data-act="haveClear" style="min-height:44px">Clear all</button>' : ''}</p></div>
     <div class="found fill blue">${found.map(({ r, need }) => { const on = S.list.ids.includes(r.id); return `<div class="card ${need.length ? 'white' : 'green'}">${pic(cover(r))}<a class="t" href="#/r/${esc(r.id)}"><span class="big">${esc(title(r))}</span><p>${need.length ? 'Need ' + esc(need.length > 3 ? need.length + ' more things' : need.length > 1 ? need.slice(0, -1).join(', ') + ' and ' + need.at(-1) : need[0]) : 'You have everything'}</p></a>${need.length ? `<button class="sq ${on ? 'on' : 'yellow'}" data-act="needShop" data-id="${esc(r.id)}" aria-pressed="${on}" aria-label="Shopping list: ${esc(title(r))}">${ic(on ? 'check' : 'cart')}</button>` : ''}</div>`; }).join('') || `<p style="font-size:17px"><b>${S.have.length ? 'None of your recipes use those yet.' : 'Add what you have, and recipes you can make show up here.'}</b></p>`}</div>`;
 }
@@ -325,7 +362,7 @@ function listPage() {
     <div class="wrap">
     ${athome.length ? `<div class="home green"><p><b>Check at home.</b> Tap anything you're out of to put it on the list.</p><div class="wrapchips">${athome.map((i) => `<button class="chip" data-act="outOf" data-k="${esc(i.key)}">${esc(i.text)}</button>`).join('')}</div></div>` : ''}
     <div class="lists">${Kitchen.ORDER.map((a) => { const g = buy.filter((i) => i.aisle === a); return g.length ? `<section class="group"><h2>${a}</h2>${g.map(item).join('')}</section>` : ''; }).join('')}</div>
-    ${buy.length ? `<p class="hint">In the wrong section? Tap ${ic('dots')} to move it.</p>` : ''}
+    ${buy.length ? `<p class="movehint">In the wrong section? Tap ${ic('dots')} to move it.</p>` : ''}
     ${any ? '' : '<p style="font-size:17px;padding:20px 0 4px">Pick the recipes you want to make, and everything you need gets added up here.</p>'}
     <form class="row" data-form="extra" style="margin:18px 0"><input id="extra" type="text" placeholder="Add something else" aria-label="Add something else" autocomplete="off" enterkeyhint="done"><button class="sq" aria-label="Add">${ic('plus')}</button></form>
     <div class="acts" style="margin-top:0"><button class="btn blue" data-act="pick">${L.length ? 'Change recipes' : 'Pick recipes'}</button>${any ? '<button class="btn" data-act="clearList">Clear the list</button>' : ''}</div></div>`;
@@ -623,7 +660,7 @@ const unb64 = (s) => { const b = atob(s), a = new Uint8Array(b.length); for (let
 async function prepareBackup() {
   backupFile = null; const n = ++seq, changes = S.backup.changed;
   try {
-    const parts = [`{"app":"recipe-app","version":1,"saved":${JSON.stringify(new Date().toISOString())},"have":${JSON.stringify(S.have)},"list":${JSON.stringify(S.list)},"aisles":${JSON.stringify(S.aisles)},"recipes":${JSON.stringify([...recipes.values()])},"photos":[`];
+    const parts = [`{"app":"recipe-app","version":1,"saved":${JSON.stringify(new Date().toISOString())},"have":${JSON.stringify(S.have)},"list":${JSON.stringify(S.list)},"aisles":${JSON.stringify(S.aisles)},"mine":${JSON.stringify(S.mine)},"recipes":${JSON.stringify([...recipes.values()])},"photos":[`];
     let first = true;
     for (const id of await ask(store('photos').getAllKeys())) {
       const p = await ask(store('photos').get(id)); if (!p) continue;
@@ -659,7 +696,7 @@ function clean(data) {
     id: r.id, ...(okId(r.group) && { group: r.group, version: str(r.version, 40), main: r.main === true }), name: str(r.name, 200), section: SECTIONS[r.section] ? r.section : 'Other', serves: str(r.serves, 120), time: str(r.time, 120), ingredients: strs(r.ingredients), steps: strs(r.steps), note: str(r.note), fav: r.fav === true, photo: photo(r.photo),
     made: (Array.isArray(r.made) ? r.made : []).filter((m) => okId(m?.id) && /^\d{4}-\d\d-\d\d$/.test(m.date)).map((m) => ({ id: m.id, date: m.date, photo: photo(m.photo) })).sort((a, b) => b.date.localeCompare(a.date)), created: num(r.created), updated: num(r.updated) }));
   const L = data.list || {};
-  return { photos, aisles: Object.fromEntries(Object.entries(data.aisles || {}).filter(([k, v]) => k.length < 200 && Kitchen.ORDER.includes(v))), recipes: list, have: strs(data.have), list: { ids: strs(L.ids), got: Object.fromEntries(Object.entries(L.got || {}).filter(([, v]) => v === true)), out: Object.fromEntries(Object.entries(L.out || {}).filter(([, v]) => v === true)), extra: (Array.isArray(L.extra) ? L.extra : []).filter((x) => okId(x?.id) && str(x.text)).map((x) => ({ id: x.id, text: str(x.text, 200) })) } };
+  return { photos, aisles: Object.fromEntries(Object.entries(data.aisles || {}).filter(([k, v]) => k.length < 200 && Kitchen.ORDER.includes(v))), mine: Object.fromEntries(Object.values(data.mine || {}).filter((x) => str(x?.name, 40).trim() && GROUPS.includes(x.group)).map((x) => [Kitchen.keyOf(x.name), { name: str(x.name, 40), group: x.group }])), recipes: list, have: strs(data.have), list: { ids: strs(L.ids), got: Object.fromEntries(Object.entries(L.got || {}).filter(([, v]) => v === true)), out: Object.fromEntries(Object.entries(L.out || {}).filter(([, v]) => v === true)), extra: (Array.isArray(L.extra) ? L.extra : []).filter((x) => okId(x?.id) && str(x.text)).map((x) => ({ id: x.id, text: str(x.text, 200) })) } };
 }
 async function restore(file) {
   let d;
@@ -671,7 +708,7 @@ async function restore(file) {
   const photos = [...new Set(take.flatMap(photoIds))].map((id) => d.photos.get(id));
   const gone = take.flatMap((r) => (recipes.has(r.id) ? photoIds(recipes.get(r.id)).filter((id) => !photoIds(r).includes(id)) : []));
   const before = structuredClone(S);
-  d.have.forEach(addHave); S.aisles = { ...d.aisles, ...S.aisles };
+  d.have.forEach(addHave); S.aisles = { ...d.aisles, ...S.aisles }; S.mine = { ...d.mine, ...S.mine }; guessNames = null;
   if (!S.list.ids.length && !S.list.extra.length) S.list = d.list;
   try {
     await write((t) => { photos.forEach((p) => t.photos.put(p)); gone.forEach((id) => t.photos.delete(id)); drop.forEach((r) => t.recipes.delete(r.id)); take.forEach((r) => t.recipes.put(r)); saveState(t); });
@@ -702,6 +739,9 @@ const ACT = {
   shopThis: () => { if (!S.list.ids.includes(route[1])) setList([...S.list.ids, route[1]]); go('list'); },
   haveAdd: (b) => { ui.quick = true; addHave(b.dataset.v); saveState(); render(true); },
   haveDrop: (b) => { S.have.splice(+b.dataset.i, 1); saveState(); render(true); },
+  own: () => ownSheet(),
+  ownMove: async (b) => { const x = S.mine[b.dataset.k]; closeSheet(); const g = await askGroup(x.name, x.group, 'Cancel'); if (g) { keepOwn(x.name, g); render(true); } ownSheet(); },
+  ownDrop: (b) => { delete S.mine[b.dataset.k]; delete S.aisles[b.dataset.k]; guessNames = null; saveState(); render(true); ownSheet(); },
   haveClear: async () => { if (await confirmSheet('Clear what you have?', 'This empties your ingredients. Recipes stay.', 'Clear')) { S.have = []; saveState(); render(true); } },
   needShop: (b) => { const id = b.dataset.id, on = S.list.ids.includes(id); setList(on ? S.list.ids.filter((x) => x !== id) : [...S.list.ids, id]); toast(on ? 'Taken off your shopping list' : 'What you need is on your shopping list'); render(true); },
   pickOne: (b) => { const id = b.dataset.id; ui.pick.has(id) ? ui.pick.delete(id) : ui.pick.add(id); b.setAttribute('aria-pressed', ui.pick.has(id)); drawNav('pick'); },
@@ -772,7 +812,7 @@ document.addEventListener('submit', (e) => {
     if (I && !checkAmt($('#addAmt'))) { toast(AMT_HELP); return $('#addAmt').focus(); }
     if (amt && !text.trim()) return $('#addLine').focus();
     const add = amt ? [Kitchen.join($('#addAmt').value, text)] : lines(text, !I).map((l) => { if (!I) return l; const x = Kitchen.split(l); return Kitchen.join(x.amount, x.name, x.optional); });
-    if (add.length) update({ ...old, [k]: [...old[k], ...add] }).then((ok) => { if (ok) $(I ? '#addAmt' : '#addLine')?.focus({ preventScroll: true }); });
+    if (add.length) update({ ...old, [k]: [...old[k], ...add] }).then(async (ok) => { if (ok && I) await askNew(add.map(nameOf)); if (ok) $(I ? '#addAmt' : '#addLine')?.focus({ preventScroll: true }); });
     return;
   }
   if (f.dataset.form === 'timer') {
@@ -781,8 +821,11 @@ document.addEventListener('submit', (e) => {
   }
   const input = $('input', f), v = input.value.trim(); if (!v) return;
   if (f.dataset.form === 'link') { const m = v.match(/#\/s\/([\w-]+)/); return m ? go('s/' + m[1]) : toast('That is not a shared recipe link.'); }
-  if (f.dataset.form === 'have') { for (const x of v.toLowerCase().split(/[,\n]+/).map((s) => s.trim()).filter(Boolean)) addHave(x); }
-  else S.list.extra.push({ id: uid(), text: v });
+  if (f.dataset.form === 'have') {
+    const names = v.toLowerCase().split(/[,\n]+/).map((s) => s.trim()).filter(Boolean); names.forEach(addHave); saveState(); render(true);
+    return askNew(names.map(nameOf)).then((kept) => { if (kept) render(true); $('#have')?.focus({ preventScroll: true }); });
+  }
+  S.list.extra.push({ id: uid(), text: v });
   saveState(); render(true); $('#' + input.id).focus();
 });
 document.addEventListener('keydown', (e) => {
