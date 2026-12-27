@@ -23,7 +23,7 @@ const Kitchen = (() => {
   const FILLER = new Set(('fresh freshly large medium small big chopped minced diced sliced grated shredded crushed peeled '
     + 'ripe whole boneless skinless cooked uncooked raw unsalted salted softened melted cold warm hot finely roughly thinly '
     + 'optional of a an the extra virgin lean organic plain good quality some few heaping packed '
-    + 'breast thigh drumstick fillet filet steaks clove leaf').split(' '));
+    + 'fillet filet steaks clove leaf').split(' '));
   // Two words that name a different thing from the second word alone.
   const PAIRS = ['peanut butter', 'almond butter', 'apple butter', 'cookie butter', 'cocoa butter', 'coconut milk', 'almond milk', 'oat milk', 'soy milk',
     'condensed milk', 'evaporated milk', 'cream cheese', 'cottage cheese', 'ice cream', 'sour cream', 'coconut cream', 'bell pepper', 'chili pepper', 'cayenne pepper', 'jalapeno pepper',
@@ -134,10 +134,15 @@ const Kitchen = (() => {
   }
 
   const endsWith = (a, b) => b.length <= a.length && b.every((w, i) => w === a[a.length - b.length + i]);
+  // Breasts and thighs are different things to buy, but plain "chicken" could be either.
+  const CUTS = new Set(['breast', 'thigh', 'drumstick']);
+  const cut = (t) => t.length > 1 && CUTS.has(t[t.length - 1]);
   // "onion" covers "red onion" and the other way round; "butter" does not cover "peanut butter".
   function same(a, b) {
     const drop = (t) => (t.length > 1 && t[t.length - 1] === 'cheese' ? t.slice(0, -1) : t);
     a = drop(a); b = drop(b);
+    if (cut(b) && !cut(a)) [a, b] = [b, a];
+    if (cut(a) && !cut(b)) return b.length > 0 && endsWith(a.slice(0, -1), b);
     return a.length > 0 && b.length > 0 && (endsWith(a, b) || endsWith(b, a));
   }
   const isStaple = (item) => item.key.split(/ and | & /).every((k) => STAPLES.has(k.split(' ').pop()));

@@ -142,3 +142,16 @@ test('the 300 everyday ingredients are listed once each and have a store section
   assert.deepEqual(all.filter((n) => by(n) === 'Everything else'), []);
   for (const [n, a] of [['flour tortillas', 'Bread and tortillas'], ['hot dogs', 'Meat and fish'], ['hot dog buns', 'Bread and tortillas'], ['cream of chicken soup', 'Pantry'], ['ginger', 'Produce'], ['ground ginger', 'Pantry'], ['garlic', 'Produce'], ['olive oil', 'Pantry'], ['pepper jack cheese', 'Dairy and eggs']]) assert.equal(by(n), a, n);
 });
+
+test('chicken breasts and thighs are separate, and plain chicken could be either', () => {
+  const r = (...ingredients) => ({ name: 'x', ingredients }), need = (have, i) => K.match(r(i), [have]).need.length;
+  assert.notEqual(K.keyOf('chicken breasts'), K.keyOf('chicken thighs'));
+  assert.equal(K.keyOf('Boneless skinless chicken breast fillets'), K.keyOf('chicken breasts'));
+  assert.equal(need('chicken thighs', '1 lb chicken breasts, sliced'), 1); assert.equal(need('chicken breasts', '2 lb chicken thighs'), 1);
+  assert.equal(need('chicken breasts', '1 lb boneless chicken breast'), 0);
+  assert.equal(need('chicken', '2 lb chicken thighs'), 0); assert.equal(need('chicken thighs', '2 lb chicken'), 0);
+  assert.equal(need('ground chicken', '1 lb chicken breasts'), 1); assert.equal(need('chicken breasts', '2 cups chicken broth'), 1);
+  const list = K.shopping([r('1 lb chicken breasts', '2 lb chicken thighs'), r('1 lb chicken breast')], ['chicken thighs']);
+  assert.deepEqual(list.map((e) => [e.key, e.atHome, e.aisle]), [['chicken breast', false, 'Meat and fish'], ['chicken thigh', true, 'Meat and fish']]);
+  const all = Object.values(require('../starters.js').COMMON).flat(); assert.equal(new Set(all.map(K.keyOf)).size, 300);
+});
