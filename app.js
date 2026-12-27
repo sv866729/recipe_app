@@ -43,9 +43,9 @@ const isApple = isPhone || /iPad/.test(navigator.userAgent) || (navigator.platfo
 const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 // Tags go on top of the section, as many as she likes. These are offered first, and she can type her own.
 const TAGS = ['Vegan', 'Vegetarian', 'Daniel fast', 'Gluten free', 'Dairy free', 'Nut free', 'Low carb', 'Kid friendly', 'Freezer friendly'];
-const lowTag = (t) => t.toLowerCase().replace(/[\s-]+/g, ' ').trim();
+const lowTag = Kitchen.tagKey;
 const usedTags = () => { const m = new Map(); for (const r of recipes.values()) for (const t of r.tags || []) if (!m.has(lowTag(t))) m.set(lowTag(t), t); return [...m.values()].sort((a, b) => a.localeCompare(b)); };
-const tidyTag = (t) => { t = t.replace(/[,#\s]+/g, ' ').trim().slice(0, 30).trim(); return [...usedTags(), ...TAGS].find((x) => lowTag(x) === lowTag(t)) || t.charAt(0).toUpperCase() + t.slice(1); };
+const tidyTag = (t) => { t = t.replace(/[,#\s]+/g, ' ').trim().slice(0, 30).trim(); const known = [...usedTags(), ...TAGS]; return known.find((x) => lowTag(x) === lowTag(t)) || known.find((x) => t && Kitchen.tagNear(x, t)) || t.charAt(0).toUpperCase() + t.slice(1); };
 const joinTags = (...L) => [...new Map(L.flat().filter(Boolean).map((t) => [lowTag(t), t])).values()];
 const SECTIONS = { Dinner: 'yellow', Soup: 'red', Breakfast: 'pink', Sides: 'green', Dessert: 'blue', Other: 'white' };
 const color = (r) => SECTIONS[r.section] || 'white';
@@ -540,8 +540,9 @@ const choose = (title, body, answers) => new Promise((ok) => {
   const d = $('#dlg'); let v = null; d.querySelectorAll('button').forEach((b) => { b.onclick = () => { v = b.value || null; d.close(); }; });
   const closed = () => { if (d.open) return; d.removeEventListener('close', closed); ok(v); }; d.addEventListener('close', closed);
 });
-// The same ingredients and steps, whatever else differs.
-const gist = (r) => JSON.stringify([r.ingredients.map((l) => { const x = Kitchen.split(l); return [x.amount, x.name, !!x.optional].join('|').toLowerCase(); }), r.steps.map((l) => l.trim().toLowerCase())]);
+// The same ingredients and steps, whatever else differs. Capitals, spacing and full stops don't count.
+const flat = (t) => t.toLowerCase().replace(/[.,;:!]+(?=\s|$)/g, '').replace(/\s+/g, ' ').trim();
+const gist = (r) => JSON.stringify([r.ingredients.map((l) => { const x = Kitchen.split(l); return [flat(Kitchen.measure(x.amount) ?? x.amount), flat(x.name), !!x.optional].join('|'); }), r.steps.map((l) => { const x = Kitchen.step(l); return [flat(x.text), x.timers.join(), !!x.optional].join('|'); })]);
 const sameRecipe = (a, b) => a.id === b.id && !a.ingredients.length && !a.steps.length ? gist(a) === gist(b) : a.ingredients.length + a.steps.length > 0 && gist(a) === gist(b);
 const groupKey = (r) => r.group || r.id, pairKey = (a, b) => [groupKey(a), groupKey(b)].sort().join(' ');
 // Her other recipes that look like this one, best match first. One entry per recipe, not per version.

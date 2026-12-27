@@ -243,9 +243,11 @@ const Kitchen = (() => {
   // Search: both sides in lower case, without accents, and singular, so Limes, limes and lime are one word.
   const plain = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const words = (s) => plain(s).split(/[^a-z0-9&]+/).filter(Boolean);
+  const GLUE = new Set(['and', '&', 'with', 'the', 'of', 'a', 'an', 'n']);
   function finds(query, text) {
     const hay = plain(text) + ' ' + words(text).map(singular).join(' ');
-    return words(query).every((w) => hay.includes(w) || hay.includes(singular(w)));
+    const all = words(query), q = all.filter((w) => !GLUE.has(w)); // "bread and banana" finds Banana bread
+    return (q.length ? q : all).every((w) => hay.includes(w) || hay.includes(singular(w)));
   }
   // The separate words of a longer search, for guessing: "sea salt" also looks for "sea" and "salt".
   const parts = (query) => { const w = words(query); return w.length < 2 ? [] : [...new Set(w.map(singular))].filter((x) => x.length > 2 && !FILLER.has(x)); };
@@ -277,11 +279,13 @@ const Kitchen = (() => {
   }
 
   // How alike two recipes are, from 0 to 1, by the words in their names and what goes in them.
-  const PLAIN = new Set('the a an and with of my our mom dad grandma grandmother best easy quick simple classic homemade recipe version copy original old new favorite good s v'.split(' '));
+  const PLAIN = new Set('the a an and & n with of my our mom dad grandma grandmother best easy quick simple classic homemade recipe version copy original old new favorite good s v'.split(' '));
   const nameWords = (n) => { const w = words(n.replace(/['’]s\b/g, '')).map(singular), k = w.filter((x) => !PLAIN.has(x) && !/^v?\d+$/.test(x)); return [...new Set(k.length ? k : w)]; };
-  const near = (a, b) => a === b || (Math.min(a.length, b.length) > 4 && apart(a, b, 1) <= 1);
+  // The same word but for one slip: a wrong, missing or extra letter, or two swapped. Numbers have to match.
+  const near = (a, b) => a === b || (Math.min(a.length, b.length) > 4 && a[0] === b[0] && a.replace(/\D/g, '') === b.replace(/\D/g, '') && (apart(a, b, 1) <= 1 || (a.length === b.length && apart(a, b, 2) <= 2 && [...a].sort().join('') === [...b].sort().join(''))));
   function alike(a, b) {
     let [A, B] = [nameWords(a.name), nameWords(b.name)]; if (A.length > B.length) [A, B] = [B, A]; if (!A.length) return 0;
+    if (A.length !== B.length && near(A.join(''), B.join(''))) return 1; // "Bananabread"
     const hit = A.filter((x) => B.some((y) => near(x, y))).length; if (!hit) return 0;
     if (hit === A.length && A.length === B.length) return 1;
     let [I, J] = [a, b].map((r) => r.ingredients.map(parse).filter((i) => i.key && !isStaple(i))); if (I.length > J.length) [I, J] = [J, I];
@@ -290,6 +294,11 @@ const Kitchen = (() => {
     return share >= 0.6 && (hit === A.length || hit / B.length >= 0.5) ? 0.5 : 0;
   }
 
-  return { alike, measure, measures, finds, keyOf, suggest, split, join, step, joinStep, times, isStaple, parse, tokens, same, match, shopping, amount, ORDER };
+  // One key for every way of writing a tag: Gluten free, gluten-free and GlutenFree.
+  const tagKey = (t) => { const w = words(t.replace(/['’]s\b/g, '')).map(singular).join(''); return w || t.trim().toLowerCase(); };
+  const sortWords = (t) => words(t).map(singular).filter((w) => !GLUE.has(w)).sort().join(' ');
+  const tagNear = (a, b) => near(tagKey(a), tagKey(b)) || sortWords(a) === sortWords(b);
+
+  return { alike, tagKey, tagNear, measure, measures, finds, keyOf, suggest, split, join, step, joinStep, times, isStaple, parse, tokens, same, match, shopping, amount, ORDER };
 })();
 if (typeof module !== 'undefined') module.exports = Kitchen;

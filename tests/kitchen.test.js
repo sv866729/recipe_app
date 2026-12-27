@@ -180,3 +180,18 @@ test('alike finds the same dish under different names', () => {
   assert.equal(K.alike(R('Soup', '1 onion', '2 carrots'), R('Tomato soup', '2 cans tomatoes', '1 cup cream')), 0);
   const all = require('./recipes.js').RECIPES, odd = []; all.forEach((a, i) => all.slice(i + 1).forEach((b) => { if (K.alike(a, b)) odd.push(a.name + ' / ' + b.name); })); assert.deepEqual(odd, []);
 });
+
+test('capitals, spacing and small slips do not hide a match', () => {
+  const R = (name) => ({ name, ingredients: [] });
+  for (const [a, b] of [['BANANA BREAD', 'banana bread'], ['Bananabread', 'Banana Bread'], ['banana-bread', 'Banana bread'], ['Banaan bread', 'Banana bread'], ['Mac & Cheese', 'mac and cheese'], ['MAC N CHEESE', 'Mac and cheese'], ['Crème Brûlée', 'creme brulee']]) assert.equal(K.alike(R(a), R(b)), 1, a);
+  for (const [a, b] of [['Beef stew', 'Beet stew'], ['Pancakes', 'Pound cake'], ['Apple pie', 'Apple crisp']]) assert.equal(K.alike(R(a), R(b)), 0, a);
+  for (const t of ['gluten-free', 'GLUTEN FREE', 'GlutenFree', 'gluten  free', 'Gluten frees']) assert.equal(K.tagKey(t), K.tagKey('Gluten free'), t);
+  for (const [a, b] of [['Vegitarian', 'Vegetarian'], ['Diary free', 'Dairy free'], ["Daniel's fast", 'Daniel fast'], ['Danial fast', 'Daniel fast'], ['Low carbs', 'Low carb']]) assert.ok(K.tagNear(a, b), a);
+  for (const [a, b] of [['Vegan', 'Vegetarian'], ['Dairy free', 'Gluten free'], ['Week 1', 'Week 2'], ['Lunch', 'Brunch'], ['Under 30 minutes', 'Under 20 minutes']]) assert.ok(!K.tagNear(a, b), a);
+});
+
+test('word order does not matter', () => {
+  const R = (name) => ({ name, ingredients: [] }), hay = 'Banana bread 3 ripe bananas flour';
+  for (const n of ['Bread and banana', 'bread & bananas', 'BREAD WITH BANANA', 'bread banana']) { assert.equal(K.alike(R(n), R('Banana bread')), 1, n); assert.ok(K.finds(n, hay), n); }
+  assert.ok(K.tagNear('fast Daniel', 'Daniel fast')); assert.ok(!K.finds('bread and apple', hay)); assert.ok(K.finds('and', 'Mac and cheese')); assert.ok(!K.finds('and', 'Soup'));
+});
