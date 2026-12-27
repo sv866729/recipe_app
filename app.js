@@ -58,7 +58,13 @@ function ago(s) {
   return n <= 0 ? 'today' : n === 1 ? 'yesterday' : n < 14 ? n + ' days ago' : n < 60 ? Math.floor(n / 7) + ' weeks ago' : n < 730 ? Math.floor(n / 30.4) + ' months ago' : Math.floor(n / 365) + ' years ago';
 }
 const lastMade = (r) => (r.made.length ? 'Made ' + ago(r.made[0].date) : 'Not made yet');
-const cover = (r) => r.photo || r.made.find((m) => m.photo)?.photo || (Object.hasOwn(STARTER_PHOTOS, r.id) ? r.id : null);
+// Versions of a recipe are recipes of their own that share a group, oldest first.
+const versions = (r) => (r.group ? [...recipes.values()].filter((x) => x.group === r.group).sort((a, b) => a.created - b.created) : [r]);
+const title = (r) => (r.version && versions(r).length > 1 ? `${r.name} (${r.version})` : r.name);
+const isStarterPhoto = (id) => Object.hasOwn(STARTER_PHOTOS, id);
+const ownCover = (r) => r.photo || r.made.find((m) => m.photo)?.photo || (isStarterPhoto(r.id) ? r.id : null);
+// A version without a photo borrows one from another version.
+const cover = (r) => ownCover(r) || versions(r).map(ownCover).find(Boolean) || null;
 // Her own photos come from storage. The ones that came with the app are ordinary files.
 const photoUrl = (id) => thumbs.get(id) || (id && Object.hasOwn(STARTER_PHOTOS, id) ? `photos/${id.slice(8)}.jpg` : '');
 const pic = (id, alt = '') => (photoUrl(id) ? `<img src="${photoUrl(id)}" loading="lazy" alt="${esc(alt)}">` : '');
@@ -102,11 +108,11 @@ async function pickPhoto(input) {
 const photoButtons = (act) => `<label class="btn yellow cam">${ic('cam')}Take photo<input class="sr" type="file" accept="image/*" capture="environment" data-file="${act}"></label><label class="btn white">Choose photo<input class="sr" type="file" accept="image/*" data-file="${act}"></label>`;
 
 // Save a recipe with any new photos, and clear out photos nothing uses any more.
-async function saveRecipe(next, newPhotos = []) {
+async function saveRecipe(next, newPhotos = [], others = []) {
   const old = recipes.get(next.id), keep = new Set(photoIds(next)), gone = old ? photoIds(old).filter((id) => !keep.has(id)) : [];
-  next.updated = Date.now();
-  await write((t) => { newPhotos.forEach((p) => t.photos.put(p)); gone.forEach((id) => t.photos.delete(id)); t.recipes.put(next); changed(t); });
-  newPhotos.forEach(addThumb); gone.forEach(dropThumb); recipes.set(next.id, next);
+  next.updated = Date.now(); others.forEach((o) => { o.updated = next.updated; });
+  await write((t) => { newPhotos.forEach((p) => t.photos.put(p)); gone.forEach((id) => t.photos.delete(id)); t.recipes.put(next); others.forEach((o) => t.recipes.put(o)); changed(t); });
+  newPhotos.forEach(addThumb); gone.forEach(dropThumb); recipes.set(next.id, next); others.forEach((o) => recipes.set(o.id, o));
 }
 
 /* ---------- screens ---------- */
@@ -124,7 +130,7 @@ function render(keep) {
   if (name !== 'add' && name !== 'edit') formState = null;
   v.innerHTML = SCREENS[name](id);
   drawNav(name);
-  document.title = name === 'r' ? recipes.get(id).name : "What's cooking";
+  document.title = name === 'r' ? title(recipes.get(id)) : "What's cooking";
   scrollTo(0, keep === true ? y : (ui.scroll[location.hash] && keep === 'back' ? ui.scroll[location.hash] : 0));
   if (name === 'r') { loadFull(recipes.get(id)); if (isPhone) prepareLink(recipes.get(id)); }
   if (name === 'backup') prepareBackup();
@@ -151,20 +157,24 @@ function home() {
     <div id="cards">${cards()}</div>`;
 }
 function cards() {
-  const L = sorted().filter((r) => (ui.cat === 'All' || (ui.cat === 'Favorites' ? r.fav : r.section === ui.cat)) && Kitchen.finds(ui.q, r.name + ' ' + r.ingredients.join(' ')));
+  const fits = (r) => (ui.cat === 'All' || (ui.cat === 'Favorites' ? r.fav : r.section === ui.cat)) && Kitchen.finds(ui.q, `${r.name} ${r.version || ''} ${r.ingredients.join(' ')}`);
+  // One card per recipe. It opens the first version that fits the search.
+  const seen = new Set(), L = sorted().filter((r) => fits(r) && !(r.group && (seen.has(r.group) || !seen.add(r.group)))).map((r) => versions(r).find(fits));
   if (!L.length) return `<div class="empty stack">${recipes.size ? '<p>No recipes match that.</p>' : `<p>No recipes yet.</p><a class="btn red" href="#/add">${ic('plus')}Add a recipe</a>`}</div>`;
-  const card = (r) => { const p = pic(cover(r)); return `<a class="card ${color(r)} ${p ? '' : 'bare'}" href="#/r/${esc(r.id)}">${p}${r.fav ? ic('heart', 'fav') : ''}<span class="t"><span class="big">${esc(r.name)}</span><small><b>${esc(r.time)}</b>${lastMade(r)}</small></span></a>`; };
+  const card = (r) => { const p = pic(cover(r)), V = versions(r), last = V.map((v) => v.made[0]).filter(Boolean).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 1); return `<a class="card ${color(r)} ${p ? '' : 'bare'}" href="#/r/${esc(r.id)}">${p}${V.some((v) => v.fav) ? ic('heart', 'fav') : ''}<span class="t"><span class="big">${esc(r.name)}</span><small><b>${V.length > 1 ? V.length + ' versions' : esc(r.time)}</b>${lastMade({ made: last })}</small></span></a>`; };
   return `<div class="cards">${L.map(card).join('')}</div>`;
 }
 
 const ingLine = (l) => { const { amount, name } = Kitchen.split(l); return `${amount ? `<b>${esc(amount)}</b> ` : ''}${esc(name)}`; };
+const optTag = (o) => (o ? '<em>Optional</em>' : '');
 function recipePage(id) {
-  const r = recipes.get(id), p = cover(r), I = ui.side === 'I', done = ui.ticks[id + ui.side] || new Set();
+  const V = versions(recipes.get(id)), r = recipes.get(id), p = cover(r), mine = r.photo || r.made.some((m) => m.photo), I = ui.side === 'I', done = ui.ticks[id + ui.side] || new Set();
   const tools = `<div class="tools">${sq('Back', 'left', 'back')}${isPhone && navigator.share ? sq('Share recipe', 'share', 'shareRecipe') : ''}${sq(r.fav ? 'Remove from favorites' : 'Add to favorites', 'heart', 'fav', r.fav ? 'fillheart' : '')}${sq('Edit recipe', 'edit', 'edit')}</div>`;
-  const lines = (I ? r.ingredients : r.steps).map((t, i) => `<button class="line ${done.has(i) ? 'done' : ''}" data-act="tick" data-i="${i}" aria-pressed="${done.has(i)}">${I ? `<i>${ic('check')}</i>` : `<b class="n">${i + 1}</b>`}<span>${I ? ingLine(t) : esc(Kitchen.step(t).text)}</span></button>${I ? '' : stepTimers(r, t, i)}`).join('');
+  const lines = (I ? r.ingredients : r.steps).map((t, i) => `<button class="line ${done.has(i) ? 'done' : ''}" data-act="tick" data-i="${i}" aria-pressed="${done.has(i)}">${I ? `<i>${ic('check')}</i>` : `<b class="n">${i + 1}</b>`}<span>${I ? ingLine(t) : esc(Kitchen.step(t).text)}</span>${optTag((I ? Kitchen.split(t) : Kitchen.step(t)).optional)}</button>${I ? '' : stepTimers(r, t, i)}`).join('');
   return `<div class="recipe"><div>
     ${p ? `<div class="hero"><img id="full" src="${fullUrl?.id === p ? fullUrl.url : photoUrl(p)}" alt="Photo of ${esc(r.name)}">${tools}</div>
     <div class="name ${color(r)}"><h1>${esc(r.name)}</h1>${facts(r) ? `<p>${facts(r)}</p>` : ''}</div>` : poster(r, tools)}
+    ${V.length > 1 ? `<div class="vers" role="group" aria-label="Versions">${V.map((v) => `<button class="chip" data-act="version" data-id="${esc(v.id)}" aria-pressed="${v === r}">${esc(v.version || 'Original')}</button>`).join('')}<button class="chip add" data-act="versionSheet" aria-label="Add a version">${ic('plus')}</button></div>` : ''}
     ${r.note ? `<div class="note ${color(r) === 'yellow' ? 'white' : 'yellow'}"><b>Next time:</b> ${esc(r.note)}</div>` : ''}
     </div><div class="wrap">
     <div class="seg"><button data-act="side" data-v="I" aria-pressed="${I}">Ingredients</button><button data-act="side" data-v="S" aria-pressed="${!I}">Steps</button></div>
@@ -173,13 +183,13 @@ function recipePage(id) {
     ${I ? '' : `<button class="btn" style="width:calc(100% - 5px);margin-top:14px" data-act="timerSheet">${ic('clock')}Set a timer</button>`}
     <h2>${r.made.length ? `Made ${r.made.length} time${r.made.length > 1 ? 's' : ''}` : 'Not made yet'}</h2>
     ${r.made.length ? `<div class="log">${r.made.map((m) => `<button data-act="log" data-id="${esc(m.id)}" aria-label="Made ${short(m.date)}">${pic(m.photo) || `<span class="none">${ic('cam')}</span>`}${short(m.date)}</button>`).join('')}</div>` : ''}
-    <div class="acts"><button class="btn red" data-act="made">${ic('cam')}I made this</button>${p && p !== id ? '' : `<label class="btn">${p ? 'Use my own photo' : 'Add a photo'}<input class="sr" type="file" accept="image/*" data-file="cover"></label>`}<button class="btn blue" data-act="shopThis">${ic('cart')}${S.list.ids.includes(id) ? 'On your shopping list' : 'Shop for this'}</button></div>
-    ${p === id ? `<p class="credit">Photo by <a href="${esc(STARTER_PHOTOS[id][1])}" target="_blank" rel="noopener">${esc(STARTER_PHOTOS[id][0])}</a>, <a href="https://creativecommons.org/licenses/by/2.0/" target="_blank" rel="noopener">CC BY 2.0</a>, resized</p>` : ''}
+    <div class="acts"><button class="btn red" data-act="made">${ic('cam')}I made this</button>${mine ? '' : `<label class="btn">${p ? 'Use my own photo' : 'Add a photo'}<input class="sr" type="file" accept="image/*" data-file="cover"></label>`}<button class="btn blue" data-act="shopThis">${ic('cart')}${S.list.ids.includes(id) ? 'On your shopping list' : 'Shop for this'}</button>${V.length > 1 ? '' : `<button class="btn" data-act="versionSheet">${ic('plus')}Add a version</button>`}</div>
+    ${isStarterPhoto(p) ? `<p class="credit">Photo by <a href="${esc(STARTER_PHOTOS[p][1])}" target="_blank" rel="noopener">${esc(STARTER_PHOTOS[p][0])}</a>, <a href="https://creativecommons.org/licenses/by/2.0/" target="_blank" rel="noopener">CC BY 2.0</a>, resized</p>` : ''}
   </div></div>`;
 }
 async function loadFull(r) {
   const id = cover(r), n = ++seq;
-  if (!id || id === r.id || fullUrl?.id === id) return;
+  if (!id || isStarterPhoto(id) || fullUrl?.id === id) return;
   const p = await ask(store('photos').get(id)).catch(() => null);
   if (!p || n !== seq || route[0] !== 'r') return;
   const blob = new Blob([p.full], { type: p.type });
@@ -197,7 +207,7 @@ async function squeeze(bytes, Kind) {
   return new Blob(parts).arrayBuffer();
 }
 async function makeLink(r) {
-  const bytes = new TextEncoder().encode(JSON.stringify([1, r.name, r.section, r.serves, r.time, r.ingredients, r.steps]));
+  const bytes = new TextEncoder().encode(JSON.stringify([1, title(r), r.section, r.serves, r.time, r.ingredients, r.steps]));
   const code = typeof CompressionStream === 'function' ? 'z' + await toUrl(await squeeze(bytes, CompressionStream)) : 'j' + await toUrl(bytes);
   return location.origin + location.pathname + '#/s/' + code;
 }
@@ -214,7 +224,7 @@ async function readLink(code) {
 async function prepareLink(r) { shareLink = null; const url = await makeLink(r).catch(() => null); if (route[0] === 'r' && route[1] === r.id) shareLink = url; }
 async function shareRecipe(r) {
   if (!shareLink) return toast('Just a second, then tap Share again.');
-  try { await navigator.share({ title: r.name, text: r.name, url: shareLink }); } catch (e) { if (e.name !== 'AbortError') toast('Sharing did not open. Please try again.'); }
+  try { await navigator.share({ title: title(r), text: title(r), url: shareLink }); } catch (e) { if (e.name !== 'AbortError') toast('Sharing did not open. Please try again.'); }
 }
 function sharedPage(code) {
   if (shared?.code !== code) {
@@ -224,7 +234,7 @@ function sharedPage(code) {
   }
   if (shared.bad) return '<div class="empty stack"><h1 style="font-size:36px">This link does not work</h1><p>Part of it may have been cut off. Ask for it to be sent again.</p><a class="btn yellow" href="#/">Go to my recipes</a></div>';
   if (!shared.r) return '<div class="empty">Opening the recipe</div>';
-  const r = shared.r, L = (t, a, tag) => (a.length ? `<h2>${t}</h2>${a.map((l, i) => `<div class="line" style="cursor:auto">${tag ? `<b class="n">${i + 1}</b>` : ''}<span>${tag ? esc(Kitchen.step(l).text) : ingLine(l)}</span></div>`).join('')}` : '');
+  const r = shared.r, L = (t, a, tag) => (a.length ? `<h2>${t}</h2>${a.map((l, i) => `<div class="line" style="cursor:auto">${tag ? `<b class="n">${i + 1}</b>` : ''}<span>${tag ? esc(Kitchen.step(l).text) : ingLine(l)}</span>${optTag((tag ? Kitchen.step(l) : Kitchen.split(l)).optional)}</div>`).join('')}` : '');
   return `<div class="recipe"><div>${poster(r, '<p class="sent">Someone shared a recipe with you</p>')}
     <div class="wrap"><div class="acts"><button class="btn yellow" data-act="keep">${ic('plus')}Save to my recipes</button>${isApple && !installed ? '<button class="btn" data-act="copyLink">Copy link</button><p style="font-size:15px">Already have this app on your Home Screen? Copy the link, open the app, tap Add, and paste it there.</p>' : ''}</div></div></div>
     <div class="wrap">${L('Ingredients', r.ingredients)}${L('Steps', r.steps, true)}</div></div>`;
@@ -280,26 +290,26 @@ function havePage() {
     ${S.have.length ? `<div class="wrapchips">${S.have.map((h, i) => `<button class="chip" data-act="haveDrop" data-i="${i}" aria-label="Remove ${esc(h)}">${esc(h)}${ic('x')}</button>`).join('')}</div>` : ''}
     <details id="quick" ${ui.quick || !S.have.length ? 'open' : ''}><summary>Tap to add everyday things</summary><div>${quick}</div></details>
     <p style="font-size:15px">Salt, pepper, oil and water don't count.${S.have.length > 1 ? ' <button class="link" data-act="haveClear" style="min-height:44px">Clear all</button>' : ''}</p></div>
-    <div class="found fill blue">${found.map(({ r, need }) => { const on = S.list.ids.includes(r.id); return `<div class="card ${need.length ? 'white' : 'green'}">${pic(cover(r))}<a class="t" href="#/r/${esc(r.id)}"><span class="big">${esc(r.name)}</span><p>${need.length ? 'Need ' + esc(need.length > 3 ? need.length + ' more things' : need.length > 1 ? need.slice(0, -1).join(', ') + ' and ' + need.at(-1) : need[0]) : 'You have everything'}</p></a>${need.length ? `<button class="sq ${on ? 'on' : 'yellow'}" data-act="needShop" data-id="${esc(r.id)}" aria-pressed="${on}" aria-label="Shopping list: ${esc(r.name)}">${ic(on ? 'check' : 'cart')}</button>` : ''}</div>`; }).join('') || `<p style="font-size:17px"><b>${S.have.length ? 'None of your recipes use those yet.' : 'Add what you have, and recipes you can make show up here.'}</b></p>`}</div>`;
+    <div class="found fill blue">${found.map(({ r, need }) => { const on = S.list.ids.includes(r.id); return `<div class="card ${need.length ? 'white' : 'green'}">${pic(cover(r))}<a class="t" href="#/r/${esc(r.id)}"><span class="big">${esc(title(r))}</span><p>${need.length ? 'Need ' + esc(need.length > 3 ? need.length + ' more things' : need.length > 1 ? need.slice(0, -1).join(', ') + ' and ' + need.at(-1) : need[0]) : 'You have everything'}</p></a>${need.length ? `<button class="sq ${on ? 'on' : 'yellow'}" data-act="needShop" data-id="${esc(r.id)}" aria-pressed="${on}" aria-label="Shopping list: ${esc(title(r))}">${ic(on ? 'check' : 'cart')}</button>` : ''}</div>`; }).join('') || `<p style="font-size:17px"><b>${S.have.length ? 'None of your recipes use those yet.' : 'Add what you have, and recipes you can make show up here.'}</b></p>`}</div>`;
 }
 
 function pickPage() {
   ui.pick ??= new Set(listed().map((r) => r.id));
-  return `<div class="head pink"><h1>Shop for what?</h1>${sq('Cancel', 'x', 'back')}</div><div class="grid">${sorted().map((r) => { const p = pic(cover(r)); return `<button class="tile ${color(r)} ${p ? '' : 'bare'}" data-act="pickOne" data-id="${esc(r.id)}" aria-pressed="${ui.pick.has(r.id)}">${p}<span class="big">${esc(r.name)}</span><i>${ic('check')}</i></button>`; }).join('')}</div>`;
+  return `<div class="head pink"><h1>Shop for what?</h1>${sq('Cancel', 'x', 'back')}</div><div class="grid">${sorted().map((r) => { const p = pic(cover(r)); return `<button class="tile ${color(r)} ${p ? '' : 'bare'}" data-act="pickOne" data-id="${esc(r.id)}" aria-pressed="${ui.pick.has(r.id)}">${p}<span class="big">${esc(title(r))}</span><i>${ic('check')}</i></button>`; }).join('')}</div>`;
 }
 
 function listItems() {
-  const all = Kitchen.shopping(listed(), S.have);
+  const all = Kitchen.shopping(listed().map((r) => ({ name: title(r), ingredients: r.ingredients })), S.have);
   return { buy: all.filter((i) => !i.atHome || S.list.out[i.key]), home: all.filter((i) => i.atHome && !S.list.out[i.key]) };
 }
 function listPage() {
   const L = listed(), { buy, home: athome } = listItems(), item = (k, text, note) => `<button class="line ${S.list.got[k] ? 'done' : ''}" data-act="got" data-k="${esc(k)}" aria-pressed="${!!S.list.got[k]}"><i>${ic('check')}</i><span>${esc(text)}</span>${note ? `<em>${esc(note)}</em>` : ''}</button>`;
   const extra = S.list.extra.map((x) => item('+' + x.id, x.text)).join(''), any = L.length || S.list.extra.length;
   return `<div class="head yellow"><h1>Shopping</h1>${any ? sq(navigator.share ? 'Send this list' : 'Copy this list', 'share', 'sendList') : ''}</div>
-    ${L.length ? `<div class="dishes">${L.map((r) => pic(cover(r))).filter(Boolean).slice(0, 3).join('')}<span>${esc(L.map((r) => r.name).join(', '))}</span></div>` : ''}
+    ${L.length ? `<div class="dishes">${L.map((r) => pic(cover(r))).filter(Boolean).slice(0, 3).join('')}<span>${esc(L.map(title).join(', '))}</span></div>` : ''}
     <div class="wrap">
     ${athome.length ? `<div class="home green"><p><b>Check at home.</b> Tap anything you're out of to put it on the list.</p><div class="wrapchips">${athome.map((i) => `<button class="chip" data-act="outOf" data-k="${esc(i.key)}">${esc(i.text)}</button>`).join('')}</div></div>` : ''}
-    <div class="lists">${Kitchen.ORDER.map((a) => { const g = buy.filter((i) => i.aisle === a); return g.length ? `<section class="group"><h2>${a}</h2>${g.map((i) => item(i.key, i.text, L.length > 1 ? i.dishes.join(', ') : '')).join('')}</section>` : ''; }).join('')}
+    <div class="lists">${Kitchen.ORDER.map((a) => { const g = buy.filter((i) => i.aisle === a); return g.length ? `<section class="group"><h2>${a}</h2>${g.map((i) => item(i.key, i.text, [i.optional && 'Optional', L.length > 1 && i.dishes.join(', ')].filter(Boolean).join(', '))).join('')}</section>` : ''; }).join('')}
     ${extra ? `<section class="group"><h2>Also</h2>${extra}</section>` : ''}</div>
     ${any ? '' : '<p style="font-size:17px;padding:20px 0 4px">Pick the recipes you want to make, and everything you need gets added up here.</p>'}
     <form class="row" data-form="extra" style="margin:18px 0"><input id="extra" type="text" placeholder="Add something else" aria-label="Add something else" autocomplete="off" enterkeyhint="done"><button class="sq" aria-label="Add">${ic('plus')}</button></form>
@@ -311,40 +321,44 @@ const lines = (s, numbered) => s.split(/\r?\n/).map((l) => l.replace(/\t/g, ' ')
 function formPage(id) {
   if (!formState || formState.id !== (id || null)) {
     const r = id && recipes.get(id), d = S.draft && S.draft.id === (id || null) ? S.draft.v : null;
-    formState = { id: id || null, photo: null, removed: false, dirty: !!d, v: d || { name: r?.name || '', section: r?.section || 'Dinner', serves: r?.serves || '', time: r?.time || '', ingredients: [...(r?.ingredients || [])], steps: [...(r?.steps || [])], note: r?.note || '' } };
+    formState = { id: id || null, photo: null, removed: false, dirty: !!d, v: d || { version: r?.version || '', name: r?.name || '', section: r?.section || 'Dinner', serves: r?.serves || '', time: r?.time || '', ingredients: [...(r?.ingredients || [])], steps: [...(r?.steps || [])], note: r?.note || '' } };
     for (const k of ['ingredients', 'steps']) { const v = formState.v; if (typeof v[k] === 'string') v[k] = lines(v[k]); if (!v[k].length) v[k] = k === 'steps' ? ['', ''] : ['', '', '']; }
     if (d) setTimeout(toast, 50, 'Your unfinished recipe is still here.');
   }
-  const F = formState, v = F.v, src = F.photo ? thumbs.get(F.photo.id) : !F.removed && id && photoUrl(cover(recipes.get(id)));
+  formState.v.version ??= '';
+  const F = formState, v = F.v, many = id && versions(recipes.get(id)).length > 1, src = F.photo ? thumbs.get(F.photo.id) : !F.removed && id && photoUrl(cover(recipes.get(id)));
   const f = (k, label, ph, rows, hint) => `<label class="f"><span>${label}</span>${hint ? `<small>${hint}</small>` : ''}${rows ? `<textarea name="${k}" rows="${rows}" placeholder="${ph}">${esc(v[k])}</textarea>` : `<input type="text" name="${k}" value="${esc(v[k])}" placeholder="${ph}" autocomplete="off" maxlength="120">`}</label>`;
   return `<div class="head pink"><h1>${id ? 'Edit recipe' : 'New recipe'}</h1>${sq('Close', 'x', 'closeForm')}</div>
     <div class="pic yellow">${src ? `<img src="${src}" alt="Recipe photo">` : ''}<div class="two">${photoButtons('form')}</div></div>
     ${id ? '' : `<form class="row paste" data-form="link"><input id="link" type="text" placeholder="Got a shared link? Paste it" aria-label="Paste a shared recipe link" autocomplete="off" autocapitalize="none"><button class="chip" style="background:#000;color:#fff;min-height:50px">Open</button></form>`}
     <form class="stack" data-form="recipe" novalidate><div id="formErr" class="err" role="alert" hidden></div>
     ${f('name', 'Name', 'Grandma\'s chili')}
+    ${many ? f('version', 'Version', 'Non-alcoholic', 0, 'The name and section are shared by every version. Everything else is just for this one.') : ''}
     <fieldset><legend>Section</legend><div class="wrapchips">${Object.entries(SECTIONS).map(([s, c]) => `<button type="button" class="chip ${c}" data-act="section" data-v="${s}" aria-pressed="${s === v.section}">${s}</button>`).join('')}</div></fieldset>
     <div class="two">${f('serves', 'Serves', '4')}${f('time', 'Time', '30 min')}</div>
     ${rowList('ingredients', 'Ingredients', 'Add ingredient')}
     ${rowList('steps', 'Steps', 'Add step')}
     ${f('note', 'Next time', 'More garlic', 2)}
-    <button class="btn red">Save recipe</button>${id ? '<button type="button" class="link" data-act="delete">Delete recipe</button>' : ''}</form>`;
+    <button class="btn red">Save recipe</button>${id ? '<button type="button" class="link" data-act="delete">' + (many ? 'Delete this version' : 'Delete recipe') + '</button>' : ''}</form>`;
 }
 const HINTS = { ingredients: [['1 lb', 'ground beef'], ['2', 'onions, chopped'], ['1 can', 'tomatoes']], steps: ['Brown the beef for 8 minutes', 'Add the onions'] };
 const dropBtn = () => `<button type="button" data-act="rowDrop">${ic('x')}</button>`;
+const optBtn = (on) => `<button type="button" class="chip" data-act="rowOpt" aria-pressed="${!!on}">${on ? ic('check') : ''}Optional</button>`;
 function rowHtml(k, line) {
-  if (k === 'steps') { const { text, edits } = Kitchen.step(line); return `<div class="item" data-edits="${edits}"><div class="body"><textarea rows="1" data-row="steps" enterkeyhint="next">${esc(text)}</textarea><div class="tset"></div></div>${dropBtn()}</div>`; }
-  const { amount, name } = Kitchen.split(line);
-  return `<div class="item"><input class="amt" type="text" data-amt data-guess value="${esc(amount)}" autocomplete="off" autocapitalize="none" enterkeyhint="next"><textarea rows="1" data-row="ingredients" data-guess autocapitalize="none" enterkeyhint="next">${esc(name)}</textarea>${dropBtn()}<div class="guesses"></div><p class="why" hidden>${AMT_HELP}</p></div>`;
+  if (k === 'steps') { const { text, edits, optional } = Kitchen.step(line); return `<div class="item" data-edits="${edits}"${optional ? ' data-opt="1"' : ''}><div class="body"><textarea rows="1" data-row="steps" enterkeyhint="next">${esc(text)}</textarea><div class="tset"></div></div>${dropBtn()}</div>`; }
+  const { amount, name, optional } = Kitchen.split(line);
+  return `<div class="item"${optional ? ' data-opt="1"' : ''}><input class="amt" type="text" data-amt data-guess value="${esc(amount)}" autocomplete="off" autocapitalize="none" enterkeyhint="next"><textarea rows="1" data-row="ingredients" data-guess autocapitalize="none" enterkeyhint="next">${esc(name)}</textarea>${dropBtn()}<div class="optbar">${optBtn(optional)}</div><div class="guesses"></div><p class="why" hidden>${AMT_HELP}</p></div>`;
 }
-const rowList = (k, title, add) => `<fieldset><legend>${title}</legend>${k === 'ingredients' ? '<div class="cols" aria-hidden="true"><span>Amount</span><span>Ingredient</span></div>' : '<p class="hint">Type a time, like "8 minutes", and the timer is added for you.</p>'}<div class="rows ${k}" data-rows="${k}">${formState.v[k].map((t) => rowHtml(k, t)).join('')}</div><button type="button" class="btn slim" data-act="rowAdd" data-v="${k}">${ic('plus')}${add}</button></fieldset>`;
+const rowList = (k, title, add) => `<fieldset><legend>${title}</legend>${k === 'ingredients' ? '<p class="hint">Tap an ingredient to mark it optional.</p><div class="cols" aria-hidden="true"><span>Amount</span><span>Ingredient</span></div>' : '<p class="hint">Type a time, like "8 minutes", and the timer is added for you.</p>'}<div class="rows ${k}" data-rows="${k}">${formState.v[k].map((t) => rowHtml(k, t)).join('')}</div><button type="button" class="btn slim" data-act="rowAdd" data-v="${k}">${ic('plus')}${add}</button></fieldset>`;
 const grow = (t) => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; };
 const rowText = (el) => $('textarea', el), rowAmt = (el) => $('[data-amt]', el), rowEmpty = (el) => !rowText(el).value.trim() && !rowAmt(el)?.value.trim();
-const rowLine = (el) => { const t = rowText(el).value.replace(/\t/g, ' '), a = rowAmt(el); return a ? (rowEmpty(el) ? '' : a.value.replace(/\t/g, ' ') + '\t' + t) : t + (el.dataset.edits ? '\t' + el.dataset.edits : ''); };
+const rowLine = (el) => { const t = rowText(el).value.replace(/\t/g, ' '), a = rowAmt(el); return a ? (rowEmpty(el) ? '' : a.value.replace(/\t/g, ' ') + '\t' + t + (el.dataset.opt ? '\toptional' : '')) : Kitchen.joinStep(t, el.dataset.edits ? el.dataset.edits.split(',') : [], el.dataset.opt); };
 const rowFocus = (el) => { const a = rowAmt(el); (a && !rowText(el).value ? a : rowText(el)).focus(); };
+function setOpt(el, on) { if (on) el.dataset.opt = 1; else delete el.dataset.opt; const b = $('.optbar', el); if (b) b.innerHTML = optBtn(on); }
 // "1 lb steak" typed into the ingredient box alone: move the amount over, once, so she can still overrule it.
 function rowSplit(el) {
   const a = rowAmt(el), t = rowText(el); if (!a || a.value.trim() || el.dataset.split) return;
-  const x = Kitchen.split(t.value.replace(/\t/g, ' ')); if (x.amount) { el.dataset.split = 1; a.value = x.amount; t.value = x.name; }
+  const x = Kitchen.split(t.value.replace(/\t/g, ' ')); if (x.optional) setOpt(el, true); if (x.amount || x.optional) { el.dataset.split = 1; a.value = x.amount; t.value = x.name; }
 }
 // Keep numbering, hints, timers and the saved draft in step with the rows on screen.
 function syncRows(box, typed = true) {
@@ -354,7 +368,7 @@ function syncRows(box, typed = true) {
     t.placeholder = a ? hint[1] || '' : hint; t.setAttribute('aria-label', `${what} ${i + 1}`);
     if (a) { a.placeholder = hint[0] || ''; a.setAttribute('aria-label', `Amount for ingredient ${i + 1}`); }
     else {
-      const html = Kitchen.step(rowLine(el)).timers.map((s) => `<button type="button" class="chip yellow" data-act="stepTimerOff" data-secs="${s}" aria-label="Remove the ${spell(s)} timer">${ic('clock')}${spell(s)}${ic('x')}</button>`).join('') + `<button type="button" class="chip" data-act="timerSheet">${ic('plus')}Timer</button>`, set = $('.tset', el);
+      const html = Kitchen.step(rowLine(el)).timers.map((s) => `<button type="button" class="chip yellow" data-act="stepTimerOff" data-secs="${s}" aria-label="Remove the ${spell(s)} timer">${ic('clock')}${spell(s)}${ic('x')}</button>`).join('') + `<button type="button" class="chip" data-act="timerSheet">${ic('plus')}Timer</button>${optBtn(el.dataset.opt)}`, set = $('.tset', el);
       if (set.dataset.html !== html) { set.innerHTML = html; set.dataset.html = html; }
     }
     $('[data-act=rowDrop]', el).setAttribute('aria-label', `Remove ${what.toLowerCase()} ${i + 1}`); grow(t);
@@ -392,18 +406,40 @@ function endForm() { clearTimeout(draftTimer); if (formState?.photo && !recipes.
 async function submitRecipe(btn) {
   const F = formState, v = F.v, name = v.name.trim(), err = $('#formErr');
   if (!name) { err.textContent = 'Give the recipe a name first.'; err.hidden = false; $('[name=name]').focus(); return; }
+  const old = F.id && recipes.get(F.id), others = old ? versions(old).filter((o) => o !== old) : [], label = v.version.trim();
+  if (others.length && !label) { err.textContent = 'Give this version a name.'; err.hidden = false; $('[name=version]').focus(); return; }
+  if (others.some((o) => sameLabel(o.version, label))) { err.textContent = `There is already a version called ${label}.`; err.hidden = false; $('[name=version]').focus(); return; }
   const odd = [...document.querySelectorAll('[data-rows=ingredients] .item')].filter((el) => !checkAmt(rowAmt(el), el));
   if (odd.length) { err.textContent = odd.length > 1 ? `${odd.length} amounts need fixing.` : 'One amount needs fixing.'; err.hidden = false; rowAmt(odd[0]).focus(); return; }
   err.hidden = true;
   btn.disabled = true;
-  const old = F.id && recipes.get(F.id);
-  const r = { ...(old || { id: uid(), fav: false, photo: null, made: [], created: Date.now() }), name, section: v.section, serves: v.serves.trim(), time: v.time.trim(), ingredients: v.ingredients.map((l) => { const x = Kitchen.split(l); return Kitchen.join(Kitchen.measure(x.amount) ?? x.amount, x.name); }).filter(Boolean), steps: v.steps.map((l) => { const { text, edits } = Kitchen.step(l), t = lines(text, true)[0]; return t ? t + (edits.length ? '\t' + edits : '') : ''; }).filter(Boolean), note: v.note.trim() };
+  const r = { ...(old || { id: uid(), fav: false, photo: null, made: [], created: Date.now() }), name, section: v.section, serves: v.serves.trim(), time: v.time.trim(), ingredients: v.ingredients.map((l) => { const x = Kitchen.split(l); return Kitchen.join(Kitchen.measure(x.amount) ?? x.amount, x.name, x.optional); }).filter(Boolean), steps: v.steps.map((l) => { const { text, edits, optional } = Kitchen.step(l), t = lines(text, true)[0]; return t ? Kitchen.joinStep(t, edits, optional) : ''; }).filter(Boolean), note: v.note.trim() };
   if (F.photo) r.photo = F.photo.id;
+  if (others.length) r.version = label;
   clearTimeout(draftTimer); const draft = S.draft; delete S.draft;
-  try { await saveRecipe(r, F.photo ? [F.photo] : []); } catch (e) { S.draft = draft; btn.disabled = false; return failed(e); }
+  try { await saveRecipe(r, F.photo ? [F.photo] : [], others.filter((o) => o.name !== name || o.section !== r.section).map((o) => ({ ...o, name, section: r.section }))); } catch (e) { S.draft = draft; btn.disabled = false; return failed(e); }
   delete ui.ticks[r.id + 'I']; delete ui.ticks[r.id + 'S'];
   formState = null; toast('Saved');
   if (old) back(); else { history.replaceState(history.state, '', '#/r/' + r.id); render(); }
+}
+
+/* ---------- versions ---------- */
+const sameLabel = (a, b) => (a || '').trim().toLowerCase() === b.trim().toLowerCase();
+function versionSheet(r) {
+  const V = versions(r), first = V.length < 2; let n = V.length + 1; while (V.some((v) => sameLabel(v.version, 'v' + n))) n++;
+  sheet(`<h2>Add a version</h2><p style="margin-bottom:14px">It starts as a copy of ${first ? 'this recipe' : esc(r.version || 'this one')}, so you only change what's different.</p><form class="stack" data-form="version" style="padding:0">
+    ${first ? `<label class="f"><span>Call this one</span><input type="text" name="now" value="${esc(r.version || 'v1')}" maxlength="40" autocomplete="off"></label>` : ''}
+    <label class="f"><span>Call the new one</span><input type="text" name="label" value="v${n}" placeholder="Non-alcoholic" maxlength="40" autocomplete="off"></label>
+    <button class="btn red">Add version</button><button type="button" class="link" data-act="closeSheet">Cancel</button></form>`);
+}
+async function addVersion(f) {
+  const r = current(), V = versions(r), now = f.elements.now?.value.trim(), label = f.elements.label.value.trim();
+  if (!label || now === '') return toast('Give each version a name.');
+  if (V.some((v) => sameLabel(v === r && now ? now : v.version, label))) return toast('Two versions can\'t have the same name.');
+  // Photos and cooking dates stay with the version they belong to.
+  const next = { ...structuredClone(r), id: uid(), group: r.group || r.id, version: label, fav: false, photo: null, made: [], created: Math.max(Date.now(), ...V.map((v) => v.created + 1)) };
+  try { await saveRecipe(next, [], now ? [{ ...r, group: next.group, version: now }] : []); } catch (e) { return failed(e); }
+  closeSheet(); history.replaceState(history.state, '', '#/r/' + next.id); go('edit/' + next.id);
 }
 
 /* ---------- I made this ---------- */
@@ -433,13 +469,13 @@ async function logSheet(r, id) {
 /* ---------- timers ---------- */
 const clock = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, p = (n) => String(n).padStart(2, '0'); return (h ? h + ':' + p(m) : m) + ':' + p(s % 60); };
 const spell = (s) => (s < 60 ? s + ' sec' : [Math.floor(s / 3600) && Math.floor(s / 3600) + ' hr', Math.floor(s / 60) % 60 && Math.floor(s / 60) % 60 + ' min', s % 60 && s % 60 + ' sec'].filter(Boolean).join(' '));
-const stepTimers = (r, line, i) => { const T = Kitchen.step(line).timers; return T.length ? `<div class="steptimes">${T.map((s) => `<button class="chip yellow" data-act="timerStart" data-secs="${s}" data-step="${i}" data-label="${esc(r.name)}, step ${i + 1}">${ic('clock')}Start ${spell(s)}</button>`).join('')}</div>` : ''; };
+const stepTimers = (r, line, i) => { const T = Kitchen.step(line).timers; return T.length ? `<div class="steptimes">${T.map((s) => `<button class="chip yellow" data-act="timerStart" data-secs="${s}" data-step="${i}" data-label="${esc(title(r))}, step ${i + 1}">${ic('clock')}Start ${spell(s)}</button>`).join('')}</div>` : ''; };
 const chipTimer = (b) => S.timers.find((t) => t.recipe === route[1] && t.step === +b.dataset.step && t.secs === +b.dataset.secs);
 const pauseTimer = (t) => { if (t.left != null) { t.end = Date.now() + t.left; t.left = null; } else t.left = Math.max(0, t.end - Date.now()); };
 const timer = (b) => S.timers.find((t) => t.id === b.dataset.id), isDone = (t) => t.left == null && t.end <= Date.now();
 let ticking = null, audio = null, awake = null, lastBeep = 0;
 let pickFor = null; // the step being edited, or null to start a timer now
-function pickTime(secs) { const el = pickFor; closeSheet(); if (el) editTimer(el, secs, true); else startTimer(secs, current()?.name || 'Timer', route[1]); }
+function pickTime(secs) { const el = pickFor; closeSheet(); if (el) editTimer(el, secs, true); else startTimer(secs, current() ? title(current()) : 'Timer', route[1]); }
 function timerSheet(el) {
   pickFor = el;
   sheet(`<h2>${el ? `Timer for step ${[...el.parentNode.children].indexOf(el) + 1}` : 'Set a timer'}</h2><div class="wrapchips">${[1, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 480].map((m) => `<button class="chip yellow" data-act="timerPick" data-secs="${m * 60}">${spell(m * 60)}</button>`).join('')}</div>
@@ -545,7 +581,7 @@ function clean(data) {
   for (const p of Array.isArray(data.photos) ? data.photos : []) if (okId(p?.id) && p.type === 'image/jpeg' && typeof p.full === 'string' && typeof p.thumb === 'string') photos.set(p.id, { id: p.id, type: p.type, full: unb64(p.full), thumb: unb64(p.thumb) });
   const photo = (id) => (photos.has(id) ? id : null);
   const list = data.recipes.filter((r) => okId(r?.id) && str(r.name).trim()).map((r) => ({
-    id: r.id, name: str(r.name, 200), section: SECTIONS[r.section] ? r.section : 'Other', serves: str(r.serves, 120), time: str(r.time, 120), ingredients: strs(r.ingredients), steps: strs(r.steps), note: str(r.note), fav: r.fav === true, photo: photo(r.photo),
+    id: r.id, ...(okId(r.group) && { group: r.group, version: str(r.version, 40) }), name: str(r.name, 200), section: SECTIONS[r.section] ? r.section : 'Other', serves: str(r.serves, 120), time: str(r.time, 120), ingredients: strs(r.ingredients), steps: strs(r.steps), note: str(r.note), fav: r.fav === true, photo: photo(r.photo),
     made: (Array.isArray(r.made) ? r.made : []).filter((m) => okId(m?.id) && /^\d{4}-\d\d-\d\d$/.test(m.date)).map((m) => ({ id: m.id, date: m.date, photo: photo(m.photo) })).sort((a, b) => b.date.localeCompare(a.date)), created: num(r.created), updated: num(r.updated) }));
   const L = data.list || {};
   return { photos, recipes: list, have: strs(data.have), list: { ids: strs(L.ids), got: Object.fromEntries(Object.entries(L.got || {}).filter(([, v]) => v === true)), out: Object.fromEntries(Object.entries(L.out || {}).filter(([, v]) => v === true)), extra: (Array.isArray(L.extra) ? L.extra : []).filter((x) => okId(x?.id) && str(x.text)).map((x) => ({ id: x.id, text: str(x.text, 200) })) } };
@@ -595,7 +631,7 @@ const ACT = {
   outOf: (b) => { S.list.out[b.dataset.k] = true; saveState(); render(true); },
   clearList: async () => { if (await confirmSheet('Clear the list?', 'Your recipes stay. Only the shopping list is emptied.', 'Clear the list')) { S.list = { ids: [], got: {}, out: {}, extra: [] }; saveState(); render(); } },
   sendList: async () => {
-    const { buy } = listItems(), left = [...Kitchen.ORDER.flatMap((a) => { const g = buy.filter((i) => i.aisle === a && !S.list.got[i.key]); return g.length ? [a, ...g.map((i) => '- ' + i.text), ''] : []; }), ...S.list.extra.filter((x) => !S.list.got['+' + x.id]).map((x) => '- ' + x.text)].join('\n').trim();
+    const { buy } = listItems(), left = [...Kitchen.ORDER.flatMap((a) => { const g = buy.filter((i) => i.aisle === a && !S.list.got[i.key]); return g.length ? [a, ...g.map((i) => '- ' + i.text + (i.optional ? ' (optional)' : '')), ''] : []; }), ...S.list.extra.filter((x) => !S.list.got['+' + x.id]).map((x) => '- ' + x.text)].join('\n').trim();
     if (!left) return toast('Everything is ticked off.');
     if (navigator.share) { try { await navigator.share({ text: left }); return; } catch (e) { if (e.name === 'AbortError') return; } }
     try { await navigator.clipboard.writeText(left); toast('List copied'); } catch { toast('The list could not be copied.'); }
@@ -610,6 +646,9 @@ const ACT = {
     const x = Kitchen.split(t.value), amt = el ? rowAmt(el) : $('#addAmt'); if (x.amount && !amt.value.trim()) amt.value = x.amount;
     t.value = n; t.focus(); t.setSelectionRange(n.length, n.length); if (el) syncRows(el.parentNode);
   },
+  rowOpt: (b) => { const el = b.closest('.item'); setOpt(el, !el.dataset.opt); syncRows(el.parentNode); },
+  versionSheet: () => versionSheet(current()),
+  version: (b) => { if (b.dataset.id !== route[1]) { history.replaceState(history.state, '', '#/r/' + b.dataset.id); render(true); } },
   rowAdd: (b) => { const box = $(`[data-rows=${b.dataset.v}]`), empty = [...box.children].find(rowEmpty); if (empty) return rowFocus(empty); box.insertAdjacentHTML('beforeend', rowHtml(b.dataset.v, '')); rowFocus(box.lastElementChild); syncRows(box); },
   rowDrop: (b) => { const el = b.closest('.item'), box = el.parentNode; if (box.children.length > 1) el.remove(); else el.outerHTML = rowHtml(box.dataset.rows, ''); syncRows(box); },
   stepTimerOff: (b) => editTimer(b.closest('.item'), +b.dataset.secs, false),
@@ -626,10 +665,10 @@ const ACT = {
   section: (b) => { formState.v.section = b.dataset.v; formState.dirty = true; b.parentNode.querySelectorAll('.chip').forEach((c) => c.setAttribute('aria-pressed', c === b)); saveDraft(); },
   closeForm: async () => { if (formState.dirty && !await confirmSheet('Leave without saving?', 'What you typed will be lost.', 'Leave', 'Keep editing')) return; endForm(); saveState(); back(); },
   delete: async () => {
-    const r = current(); if (!await confirmSheet('Delete this recipe?', `${r.name}, its photos and the days you made it will be gone for good.`, 'Delete')) return;
+    const r = current(), left = versions(r).filter((v) => v !== r); if (!await confirmSheet(left.length ? 'Delete this version?' : 'Delete this recipe?', `${title(r)}, its photos and the days you made it will be gone for good.${left.length ? ' The other versions stay.' : ''}`, 'Delete')) return;
     endForm();
     try { await write((t) => { t.recipes.delete(r.id); photoIds(r).forEach((id) => t.photos.delete(id)); S.list.ids = S.list.ids.filter((x) => x !== r.id); changed(t); }); } catch (e) { return failed(e); }
-    photoIds(r).forEach(dropThumb); recipes.delete(r.id); toast('Deleted'); history.replaceState(null, '', '#/'); render();
+    photoIds(r).forEach(dropThumb); recipes.delete(r.id); toast('Deleted'); history.replaceState(null, '', left.length ? '#/r/' + left[0].id : '#/'); render();
   },
   keep: async () => { const r = { ...shared.r, id: uid(), fav: false, photo: null, made: [], created: Date.now() }; try { await saveRecipe(r); } catch (e) { return failed(e); } toast('Saved to your recipes'); history.replaceState(history.state, '', '#/r/' + r.id); render(); },
   copyLink: async () => { try { await navigator.clipboard.writeText(location.href); toast('Link copied'); } catch { toast('The link could not be copied.'); } },
@@ -640,11 +679,12 @@ document.addEventListener('submit', (e) => {
   e.preventDefault(); const f = e.target;
   if (f.dataset.form === 'recipe') return submitRecipe($('button.red', f));
   if (f.dataset.form === 'made') return saveMade();
+  if (f.dataset.form === 'version') return addVersion(f);
   if (f.dataset.form === 'addLine') {
     const old = current(), I = ui.side === 'I', k = I ? 'ingredients' : 'steps', text = $('#addLine').value, amt = I ? $('#addAmt').value.trim() : '';
     if (I && !checkAmt($('#addAmt'))) { toast(AMT_HELP); return $('#addAmt').focus(); }
     if (amt && !text.trim()) return $('#addLine').focus();
-    const add = amt ? [Kitchen.join($('#addAmt').value, text)] : lines(text, !I).map((l) => { if (!I) return l; const x = Kitchen.split(l); return Kitchen.join(x.amount, x.name); });
+    const add = amt ? [Kitchen.join($('#addAmt').value, text)] : lines(text, !I).map((l) => { if (!I) return l; const x = Kitchen.split(l); return Kitchen.join(x.amount, x.name, x.optional); });
     if (add.length) update({ ...old, [k]: [...old[k], ...add] }).then((ok) => { if (ok) $(I ? '#addAmt' : '#addLine')?.focus({ preventScroll: true }); });
     return;
   }
@@ -687,7 +727,10 @@ document.addEventListener('input', (e) => {
   else if (t.closest('[data-form=made]') && madeState && t.name) madeState[t.name] = t.value;
   if (t.isConnected && 'guess' in t.dataset) guess(t); else clearGuesses();
 });
-document.addEventListener('focusin', (e) => { guessNames = null; const t = e.target; clearGuesses(t.closest('.guesses') || ('guess' in t.dataset ? guessBox(t) : null)); });
+document.addEventListener('focusin', (e) => {
+  // The row being typed in shows its Optional button, and keeps it until she types in another one.
+  const row = e.target.matches('.item textarea, .item input') && e.target.closest('.item'); if (row) document.querySelectorAll('.item.on').forEach((x) => x !== row && x.classList.remove('on')); if (row) row.classList.add('on');
+  guessNames = null; const t = e.target; clearGuesses(t.closest('.guesses') || ('guess' in t.dataset ? guessBox(t) : null)); });
 document.addEventListener('change', async (e) => {
   const t = e.target, kind = t.dataset.file; if (!kind) return;
   if (kind === 'restore') { const f = t.files[0]; t.value = ''; if (f) restore(f); return; }

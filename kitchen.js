@@ -66,17 +66,18 @@ const Kitchen = (() => {
     return total;
   }
 
-  // A saved ingredient is "amount<tab>ingredient". Lines without the tab (starters, pasted lists,
+  // A saved ingredient is "amount<tab>ingredient", with "<tab>optional" on the end when it can be left out. Lines without the tab (starters, pasted lists,
   // older recipes) are split by looking for a number and a measuring word at the start.
   const AMOUNT = new RegExp('^(?:(?:NUM(?:\\s*(?:-|–|to)\\s*NUM)?(?![\\d/])\\s*(?:\\([^)]*\\)\\s*)?(?:\\d+(?:\\.\\d+)?[\\s-]*(?:oz|ounce|g|ml|lb)\\.?\\s+(?=(?:can|jar|bag|box|package|bottle)s?\\b))?(?:(?:UNIT)\\b\\.?(?=\\s))?)|(?:an?\\s+)?(?:UNIT)\\b\\.?(?=\\s))'
     .replaceAll('NUM', '(?:\\d+\\s+\\d+\\/\\d+|\\d+\\/\\d+|\\d*\\.\\d+|\\d+\\s*[½⅓⅔¼¾⅛⅜⅝⅞]?|[½⅓⅔¼¾⅛⅜⅝⅞])').replaceAll('UNIT', Object.values(UNITS).join('|')), 'i');
   function split(line) {
     const at = line.indexOf('\t');
-    if (at >= 0) return { amount: line.slice(0, at).trim(), name: line.slice(at + 1).replace(/\t/g, ' ').trim() };
-    const s = line.trim().replace(/^[-*•·]\s*/, '').replace(/\u2044/g, '/').replace(/\s+/g, ' '), m = s.match(AMOUNT), name = m ? s.slice(m[0].length).trim().replace(/^of\s+/i, '') : '';
-    return name ? { amount: m[0].trim(), name } : { amount: '', name: s };
+    if (at >= 0) { const optional = /\toptional$/.test(line.slice(at + 1)); return { amount: line.slice(0, at).trim(), name: line.slice(at + 1).replace(/\toptional$/, '').replace(/\t/g, ' ').trim(), optional }; }
+    const bare = line.trim().replace(/^optional\s*:\s*|\s*\(\s*optional\s*\)$|\s*,\s*optional$/i, ''), optional = bare !== line.trim() && !!bare;
+    const s = (bare || line).trim().replace(/^[-*•·]\s*/, '').replace(/\u2044/g, '/').replace(/\s+/g, ' '), m = s.match(AMOUNT), name = m ? s.slice(m[0].length).trim().replace(/^of\s+/i, '') : '';
+    return name ? { amount: m[0].trim(), name, optional } : { amount: '', name: s, optional };
   }
-  const join = (amount, name) => { amount = amount.replace(/\s+/g, ' ').trim(); name = name.replace(/\s+/g, ' ').trim(); return name ? amount + '\t' + name : amount && '\t' + amount; };
+  const join = (amount, name, optional) => { amount = amount.replace(/\s+/g, ' ').trim(); name = name.replace(/\s+/g, ' ').trim(); const l = name ? amount + '\t' + name : amount && '\t' + amount; return l && optional ? l + '\toptional' : l; };
 
   // Amounts are a number, a measurement from the list above, or both. Nothing made up, so lists can be added together.
   const COUNT = /^((?:\d+\s+\d+\/\d+|\d+\/\d+|\d*\.\d+|\d+\s*[½⅓⅔¼¾⅛⅜⅝⅞]?|[½⅓⅔¼¾⅛⅜⅝⅞])(?:\s*(?:-|–|to)\s*(?:\d+\s+\d+\/\d+|\d+\/\d+|\d*\.\d+|\d+\s*[½⅓⅔¼¾⅛⅜⅝⅞]?|[½⅓⅔¼¾⅛⅜⅝⅞]))?(?![\d/.]))?\s*(.*)$/i;
@@ -102,18 +103,19 @@ const Kitchen = (() => {
     return out.filter((t) => t !== typed.trim()).slice(0, limit);
   }
 
-  // A saved step is its text, then an optional tab and timer changes in seconds: "300" adds one, "-600" hides one found in the text.
+  // A saved step is its text, then an optional tab and timer changes in seconds: "300" adds one, "-600" hides one found in the text. "optional" goes there too.
   function step(line) {
     const [text, extra = ''] = line.split('\t'), edits = extra.split(',').map(Number).filter((n) => Number.isInteger(n) && Math.abs(n) >= 1 && Math.abs(n) <= 86400);
     const timers = times(text).filter((t) => !edits.includes(-t));
     for (const n of edits) if (n > 0 && !timers.includes(n)) timers.push(n);
-    return { text, edits, timers };
+    return { text, edits, timers, optional: extra.split(',').includes('optional') };
   }
+  const joinStep = (text, edits, optional) => { const extra = [...edits, ...(optional ? ['optional'] : [])]; return text + (extra.length ? '\t' + extra : ''); };
 
   function parse(line) {
     if (line.includes('\t')) { // she said which part is which, so nothing is guessed
-      const { amount, name } = split(line), a = amount ? parse(amount + ' x') : { qty: null, unit: '' }, bare = name.replace(/\([^)]*\)/g, ' ').replace(/,.*$/, '').replace(/\s+(to taste|for serving|for garnish|as needed)$/i, '').replace(/\s+/g, ' ').trim(), t = tokens(bare);
-      return { qty: a.qty, unit: a.unit, name: bare, tokens: t, key: t.join(' ') };
+      const { amount, name, optional } = split(line), a = amount ? parse(amount + ' x') : { qty: null, unit: '' }, bare = name.replace(/\([^)]*\)/g, ' ').replace(/,.*$/, '').replace(/\s+(to taste|for serving|for garnish|as needed)$/i, '').replace(/\s+/g, ' ').trim(), t = tokens(bare);
+      return { qty: a.qty, unit: a.unit, name: bare, tokens: t, key: t.join(' '), optional: optional || /\boptional\b/i.test(name) };
     }
     const N = '(?:\\d+\\s+\\d+\\/\\d+|\\d+\\/\\d+|\\d*\\.\\d+|\\d+\\s*[½⅓⅔¼¾⅛⅜⅝⅞]?|[½⅓⅔¼¾⅛⅜⅝⅞])';
     let s = line.trim().replace(/^[-*•·]\s*/, '').replace(/\([^)]*\)/g, ' ').replace(/\u2044/g, '/').replace(/\s+/g, ' ').trim();
@@ -128,7 +130,7 @@ const Kitchen = (() => {
     }
     const name = s.replace(/^of\s+/i, '').replace(/,.*$/, '').replace(/\s+(to taste|for serving|for garnish|as needed)$/i, '').trim();
     const t = tokens(name);
-    return { qty, unit, name, tokens: t, key: t.join(' ') };
+    return { qty, unit, name, tokens: t, key: t.join(' '), optional: /\boptional\b/i.test(line) };
   }
 
   const endsWith = (a, b) => b.length <= a.length && b.every((w, i) => w === a[a.length - b.length + i]);
@@ -140,14 +142,14 @@ const Kitchen = (() => {
   }
   const isStaple = (item) => item.key.split(/ and | & /).every((k) => STAPLES.has(k.split(' ').pop()));
 
-  // What a recipe still needs. Salt, pepper, oil and water are taken for granted.
+  // What a recipe still needs. Salt, pepper, oil and water are taken for granted, and optional things are never missing.
   function match(recipe, have) {
     const got = have.map(tokens), seen = new Set(), need = [], hit = [];
-    for (const line of recipe.ingredients) {
-      const it = parse(line);
+    for (const it of recipe.ingredients.map(parse).sort((a, b) => a.optional - b.optional)) {
       if (!it.key || seen.has(it.key) || isStaple(it)) continue;
       seen.add(it.key);
-      (got.some((h) => same(h, it.tokens)) ? hit : need).push(it.name.toLowerCase());
+      const has = got.some((h) => same(h, it.tokens));
+      if (has || !it.optional) (has ? hit : need).push(it.name.toLowerCase());
     }
     return { need, hit };
   }
@@ -196,7 +198,8 @@ const Kitchen = (() => {
       if (!it.key) continue;
       const key = (it.unit === 'can' ? 'canned ' : '') + it.key; // canned and fresh tomatoes are two things to buy
       let e = all.get(key);
-      if (!e) all.set(key, e = { key, name: it.name, sums: new Map(), dishes: [], aisle: aisle(it), atHome: isStaple(it) || got.some((h) => same(h, it.tokens)) });
+      if (!e) all.set(key, e = { key, name: it.name, sums: new Map(), dishes: [], optional: true, aisle: aisle(it), atHome: isStaple(it) || got.some((h) => same(h, it.tokens)) });
+      if (!it.optional) e.optional = false; // needed by one recipe is needed
       if (it.qty !== null) e.sums.set(it.unit, (e.sums.get(it.unit) || 0) + it.qty);
       if (!e.dishes.includes(r.name)) e.dishes.push(r.name);
     }
@@ -206,7 +209,7 @@ const Kitchen = (() => {
       const only = e.sums.size === 1 && e.sums.has('') && e.sums.get('') > 1.02;
       const name = only ? plural(e.name) : e.name;
       const text = parts.length ? parts.join(' + ') + ' ' + name : name.charAt(0).toUpperCase() + name.slice(1);
-      return { key: e.key, name: e.name.toLowerCase(), text, aisle: e.aisle, dishes: e.dishes, atHome: e.atHome };
+      return { key: e.key, name: e.name.toLowerCase(), text, aisle: e.aisle, dishes: e.dishes, atHome: e.atHome, optional: e.optional };
     });
   }
 
@@ -260,6 +263,6 @@ const Kitchen = (() => {
     return out.sort((a, b) => a.score - b.score || a.name.length - b.name.length || a.i - b.i).slice(0, limit).map((o) => o.name);
   }
 
-  return { measure, measures, finds, keyOf, suggest, split, join, step, times, isStaple, parse, tokens, same, match, shopping, amount, ORDER };
+  return { measure, measures, finds, keyOf, suggest, split, join, step, joinStep, times, isStaple, parse, tokens, same, match, shopping, amount, ORDER };
 })();
 if (typeof module !== 'undefined') module.exports = Kitchen;

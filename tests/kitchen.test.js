@@ -121,3 +121,16 @@ test('guesses the measurement being typed', () => {
   for (const t of ['2', '1/2', '3 c', 'b', '2 s', '4 g', 'fl', '2 l']) for (const m of K.measures(t, 99)) assert.equal(K.measure(m), m, m);
   assert.deepEqual([K.parse('8 fl oz\tmilk').unit, K.parse('8 fl oz milk').name, K.parse('to taste\tsalt').qty], ['fl oz', 'milk', null]);
 });
+test('ingredients and steps can be optional', () => {
+  const l = K.join('1/2 cup', 'walnuts', true), x = K.split(l);
+  assert.deepEqual(x, { amount: '1/2 cup', name: 'walnuts', optional: true }); assert.equal(K.parse(l).key, 'walnut'); assert.equal(K.join('', '', true), '');
+  for (const t of ['1/2 cup walnuts (optional)', '1/2 cup walnuts, optional', 'Optional: 1/2 cup walnuts']) assert.deepEqual(K.split(t), x, t);
+  assert.equal(K.split('1 cup\tmilk').optional, false); assert.equal(K.split('optional').name, 'optional');
+  assert.deepEqual(K.match({ ingredients: ['1 cup\tflour', l] }, ['flour']), { need: [], hit: ['flour'] });
+  assert.deepEqual(K.match({ ingredients: ['1 cup\tflour', l] }, ['walnuts']), { need: ['flour'], hit: ['walnuts'] });
+  assert.deepEqual(K.match({ ingredients: ['1 tbsp\tbutter\toptional', '1 cup\tbutter'] }, []).need, ['butter']);
+  const A = { name: 'A', ingredients: [l] }, B = { name: 'B', ingredients: ['1 cup\twalnuts'] };
+  assert.equal(K.shopping([A], [])[0].optional, true); assert.deepEqual([K.shopping([A, B], [])[0].optional, K.shopping([A, B], [])[0].text], [false, '1 1/2 cups walnuts']);
+  const s = K.step(K.joinStep('Toast the nuts 5 minutes', [-300, 60], true)); assert.deepEqual([s.text, s.timers, s.optional], ['Toast the nuts 5 minutes', [60], true]);
+  assert.deepEqual([K.joinStep('Mix', [], false), K.step('Mix').optional], ['Mix', false]);
+});

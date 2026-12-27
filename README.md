@@ -5,6 +5,8 @@ A recipe app that runs in the browser and works offline. Plain HTML, CSS and Jav
 - Recipes with photos, sections, favorites, "next time" notes and the days each one was made
 - What can I make? Type what is in the kitchen and see which recipes it covers
 - Ingredients have a separate amount and name
+- Ingredients and steps can be marked optional
+- A recipe can have versions, such as v1 and v2 or alcoholic and non-alcoholic
 - Timers: a step that mentions a time gets a Start button, more can be added to any step, and the countdown stays on screen everywhere in the app
 - Pick recipes and get one shopping list, added up and grouped by store section
 - Share a recipe from an iPhone as a link. The recipe travels inside the link itself, without its photo or notes
