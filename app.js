@@ -81,7 +81,9 @@ const confirmSheet = (title, text, yes, no = 'Keep it') => new Promise((ok) => {
   sheet(`<h2>${esc(title)}</h2><p>${esc(text)}</p><div class="stack" style="margin-top:18px"><button class="btn red" value="1">${esc(yes)}</button><button class="btn">${esc(no)}</button></div>`);
   const d = $('#dlg'); let v = false;
   d.querySelectorAll('button').forEach((b) => { b.onclick = () => { v = b.value === '1'; d.close(); }; });
-  d.addEventListener('close', () => ok(v), { once: true });
+  // Closing is reported a moment late, so ignore the report from a box that was open just before this one.
+  const closed = () => { if (d.open) return; d.removeEventListener('close', closed); ok(v); };
+  d.addEventListener('close', closed);
 });
 
 /* ---------- photos ---------- */
@@ -464,7 +466,7 @@ async function logSheet(r, id) {
   const m = r.made.find((x) => x.id === id); if (!m) return;
   const p = m.photo && await ask(store('photos').get(m.photo)).catch(() => null), url = p && URL.createObjectURL(new Blob([p.full], { type: p.type }));
   sheet(`<h2>${asDate(m.date).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}</h2><div class="stack">${url ? `<img src="${url}" alt="What you made">` : '<p>No photo from this day.</p>'}
-    ${url && r.photo !== m.photo ? `<button class="btn yellow" data-act="useCover" data-id="${esc(id)}">Use as the main photo</button>` : ''}<button class="btn" data-act="closeSheet">Close</button><button class="link" data-act="unmake" data-id="${esc(id)}">Remove this day</button></div>`);
+    ${url && r.photo !== m.photo ? `<button class="btn yellow" data-act="useCover" data-id="${esc(id)}">Use as the main photo</button>` : ''}${m.photo ? `<button class="btn" data-act="unphoto" data-id="${esc(id)}">Remove photo</button>` : ''}<button class="btn" data-act="closeSheet">Close</button><button class="link" data-act="unmake" data-id="${esc(id)}">Remove this day</button></div>`);
   if (url) $('#dlg').addEventListener('close', () => URL.revokeObjectURL(url), { once: true });
 }
 
@@ -621,6 +623,10 @@ const ACT = {
   shareRecipe: () => shareRecipe(current()),
   made: () => madeSheet(current()), log: (b) => logSheet(current(), b.dataset.id),
   useCover: async (b) => { const r = current(), m = r.made.find((x) => x.id === b.dataset.id); closeSheet(); await update({ ...r, photo: m.photo }); },
+  unphoto: async (b) => {
+    const r = current(), m = r.made.find((x) => x.id === b.dataset.id), main = r.photo === m.photo; closeSheet();
+    if (await confirmSheet('Remove this photo?', `${short(m.date)} stays on this recipe without a photo.${main ? ' This is also the main photo, so it goes from there too.' : ''}`, 'Remove photo')) await update({ ...r, photo: main ? null : r.photo, made: r.made.map((x) => (x === m ? { ...x, photo: null } : x)) });
+  },
   unmake: async (b) => { const r = current(), m = r.made.find((x) => x.id === b.dataset.id); closeSheet(); if (await confirmSheet('Remove this day?', `${short(m.date)} comes off this recipe${m.photo && m.photo !== r.photo ? ', along with its photo' : ''}.`, 'Remove')) await update({ ...r, made: r.made.filter((x) => x !== m) }); },
   shopThis: () => { if (!S.list.ids.includes(route[1])) setList([...S.list.ids, route[1]]); go('list'); },
   haveAdd: (b) => { ui.quick = true; addHave(b.dataset.v); saveState(); render(true); },
