@@ -155,12 +155,18 @@ const Kitchen = (() => {
   }
 
   const AISLES = [
+    // Names whose words would otherwise put them in the wrong place.
+    ['Bread and tortillas', /\b(tortilla|bun|english muffin|croissant)\b/],
+    ['Frozen', /\b(french fry|tater tot|puff pastry|pie crust)\b/],
+    ['Meat and fish', /\btuna steak\b/],
+    ['Dairy and eggs', /\bpepper jack\b/],
+    ['Pantry', /\b(soup|(white|refried|navy|cannellini) bean|ground ginger|cayenne_pepper|green chile|artichoke heart|sriracha|dressing|pesto|tahini|spray|molass|shortening|gelatin|marshmallow|graham_cracker|sprinkle|coconut|date|clove|bay|allspice|coriander|olive|pickle|caper|fettuccine|linguine|orzo|barley|cornmeal|grit|granola|applesauce)\b/],
     ['Pantry', /\b(broth|stock|\w*paste|\w*sauce|powder|dried|canned|flour|sugar|brown_sugar|powdered_sugar|honey|syrup|vinegar|oil|sesame_oil|coconut_oil|rice|pasta|spaghetti|noodle|rice_noodle|macaroni|penne|lasagna|oat|cereal|lentil|chickpea|quinoa|couscous|yeast|baking|vanilla|cinnamon|cumin|paprika|oregano|turmeric|nutmeg|curry|spice|seasoning|cocoa|chocolate|chip|nut|walnut|pecan|almond|cashew|peanut|peanut_butter|raisin|seed|cornstarch|ketchup|mustard|mayonnaise|mayo|salsa|coconut_milk|condensed_milk|evaporated_milk|jam|jelly|breadcrumb|cracker|tuna|salt|pepper|black bean|kidney bean|pinto bean)\b/],
     ['Frozen', /\b(frozen|ice_cream|ice)\b/],
-    ['Meat and fish', /\b(chicken|beef|steak|pork|bacon|sausage|ham|turkey|lamb|veal|mince|meatball|salmon|shrimp|prawn|fish|cod|tilapia|crab|scallop|pepperoni|chorizo|hot_dog|prosciutto)\b/],
-    ['Dairy and eggs', /\b(milk|cream|sour_cream|cream_cheese|cottage_cheese|cheese|butter|yogurt|yoghurt|egg|parmesan|cheddar|mozzarella|feta|ricotta|buttermilk|almond_milk|oat_milk|soy_milk)\b/],
+    ['Meat and fish', /\b(chicken|beef|steak|pork|bacon|sausage|ham|turkey|lamb|veal|mince|meatball|salmon|halibut|lobster|shrimp|prawn|fish|cod|tilapia|crab|scallop|pepperoni|chorizo|hot_dog|prosciutto)\b/],
+    ['Dairy and eggs', /\b(milk|cream|sour_cream|cream_cheese|cottage_cheese|cheese|butter|yogurt|yoghurt|egg|parmesan|cheddar|mozzarella|feta|ricotta|buttermilk|almond_milk|oat_milk|soy_milk|half and half|monterey jack|provolone)\b/],
     ['Bread and tortillas', /\b(bread|dough|tortilla|bun|bagel|baguette|pita|roll|naan|crouton)\b/],
-    ['Produce', /\b(onion|green_onion|spring_onion|garlic|tomato|potato|sweet_potato|carrot|celery|lettuce|spinach|kale|cabbage|broccoli|cauliflower|bell_pepper|chili_pepper|jalapeno|jalapeno_pepper|cucumber|zucchini|squash|pumpkin|mushroom|corn|pea|green_bean|bean|asparagus|eggplant|avocado|lemon|lime|lemon_juice|lime_juice|orange|apple|banana|berry|blueberry|strawberry|raspberry|blackberry|cranberry|grape|peach|pear|mango|pineapple|melon|cherry|plum|parsley|cilantro|basil|mint|dill|thyme|rosemary|sage|chive|ginger|leek|shallot|radish|beet|salad|arugula|herb)\b/],
+    ['Produce', /\b(onion|green_onion|spring_onion|garlic|tomato|potato|sweet_potato|carrot|celery|lettuce|spinach|kale|cabbage|broccoli|cauliflower|bell_pepper|chili_pepper|jalapeno|jalapeno_pepper|cucumber|zucchini|squash|pumpkin|mushroom|corn|pea|green_bean|bean|asparagus|eggplant|avocado|lemon|lime|lemon_juice|lime_juice|orange|apple|banana|berry|blueberry|strawberry|raspberry|blackberry|cranberry|grape|peach|pear|mango|pineapple|melon|cherry|plum|parsley|cilantro|basil|mint|dill|thyme|rosemary|sage|chive|ginger|leek|shallot|radish|beet|salad|arugula|herb|brussel sprout|sprout|bok choy|okra|turnip|watermelon|cantaloupe|kiwi|pomegranate|grapefruit|nectarine)\b/],
   ];
   const ORDER = ['Produce', 'Meat and fish', 'Dairy and eggs', 'Bread and tortillas', 'Pantry', 'Frozen', 'Everything else'];
   const aisle = (item) => {

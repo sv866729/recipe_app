@@ -23,7 +23,7 @@ const write = (fn) => new Promise((ok, no) => {
 
 const recipes = new Map(), thumbs = new Map();
 let S = { have: [], list: { ids: [], got: {}, out: {}, extra: [] }, backup: { last: null, asked: null, changed: 0 }, started: false, tipOff: false, timers: [] };
-const ui = { cat: 'All', q: '', side: 'I', ticks: {}, pick: null, scroll: {}, quick: false };
+const ui = { cat: 'All', q: '', side: 'I', ticks: {}, pick: null, scroll: {}, quick: false, groups: { 'From your recipes': true, Vegetables: true } };
 let route = [''], formState = null, fullUrl = null, shareLink = null, shared = null, backupFile = null, seq = 0;
 
 const saveState = (tx) => { const v = structuredClone(S); return tx ? tx.kv.put(v, 'state') : write((t) => t.kv.put(v, 'state')).catch(failed); };
@@ -48,7 +48,7 @@ const ICON = {
   cart: '<path d="M3 4h3l2 11h10l2-8H7"/><circle cx="9" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/>', plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7"/>', cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', save: '<path d="M12 4v11M8 11l4 4 4-4M5 19h14"/>', left: '<path d="M15 5l-7 7 7 7"/>',
   edit: '<path d="M4 20l1-5L16 4l4 4L9 19z"/>', share: '<path d="M12 15V4M8 7l4-4 4 4M6 11H5v9h14v-9h-1"/>', clock: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>', pause: '<path d="M9 6v12M15 6v12"/>', play: '<path d="M8 5l11 7-11 7z"/>',
-  star: '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z"/>',
+  help: '<path d="M8.5 9a3.5 3.5 0 1 1 5.2 3.1c-1.200.7-1.7 1.3-1.7 2.7M12 18.5v.01"/>', star: '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z"/>',
   heart: '<path d="M12 20s-8-5-8-11a4.4 4.4 0 0 1 8-2.6A4.4 4.4 0 0 1 20 9c0 6-8 11-8 11z"/>',
 };
 const ic = (n, c = '') => `<svg viewBox="0 0 24 24" aria-hidden="true"${c && ` class="${c}"`}>${ICON[n]}</svg>`;
@@ -138,6 +138,7 @@ function render(keep) {
   scrollTo(0, keep === true ? y : (ui.scroll[location.hash] && keep === 'back' ? ui.scroll[location.hash] : 0));
   if (name === 'r') { loadFull(recipes.get(id)); if (isPhone) prepareLink(recipes.get(id)); }
   if (name === 'backup') prepareBackup();
+  if (name === '' && !tour && firstTime()) startTour();
   if (S.timers.length) tickTimers();
   if (name === 'add' || name === 'edit') document.querySelectorAll('.rows').forEach((b) => syncRows(b, false));
 }
@@ -155,7 +156,7 @@ function home() {
   const cats = ['All', ...(fav ? ['Favorites'] : []), ...Object.keys(SECTIONS).filter((s) => used.has(s))];
   if (!cats.includes(ui.cat)) ui.cat = 'All';
   const tip = isApple && !installed && !S.tipOff ? `<div class="tip"><div><b>Put this on your Home Screen first.</b> Tap Share in Safari, then Add to Home Screen, and open it from there. Safari can clear recipes you add here.</div><button data-act="tipOff" aria-label="Hide this tip">${ic('x')}</button></div>` : '';
-  return `<div class="top"><div class="title"><h1>What's<br> cooking</h1>${sq('Back up or restore', 'save', 'backup', 'pink')}</div>
+  return `<div class="top"><div class="title"><h1>What's<br> cooking</h1><div class="pair">${sq('Show me around', 'help', 'tour', 'white')}${sq('Back up or restore', 'save', 'backup', 'pink')}</div></div>
     <div class="row"><input id="q" type="search" value="${esc(ui.q)}" placeholder="Name or ingredient" aria-label="Search recipes" autocomplete="off" enterkeyhint="search">${sq('Pick recipes to shop for', 'cart', 'pick', 'blue')}</div>
     <div class="chips" role="group" aria-label="Sections">${cats.map((c) => `<button class="chip ${SECTIONS[c] || ''}" data-act="cat" data-v="${c}" aria-pressed="${c === ui.cat}">${c}</button>`).join('')}</div></div>${tip}
     <div id="cards">${cards()}</div>`;
@@ -287,7 +288,7 @@ function havePage() {
   // Ingredients from her own recipes that the everyday lists don't already cover.
   const known = Object.values(COMMON).flat().map(Kitchen.tokens), mine = new Map();
   for (const r of recipes.values()) if (r.updated) for (const l of r.ingredients) { const it = Kitchen.parse(l); if (it.key && it.name.length < 40 && !mine.has(it.key) && !Kitchen.isStaple(it) && !known.some((t) => Kitchen.same(t, it.tokens))) mine.set(it.key, it.name.toLowerCase()); }
-  const quick = Object.entries({ ...(mine.size && { 'From your recipes': [...mine.values()].sort() }), ...COMMON }).map(([g, items]) => { const left = items.filter((i) => !hasIt(i)); return left.length ? `<h3>${g}</h3><div class="wrapchips">${left.map((i) => `<button class="chip" data-act="haveAdd" data-v="${esc(i)}">${ic('plus')}${esc(i)}</button>`).join('')}</div>` : ''; }).join('');
+  const quick = Object.entries({ ...(mine.size && { 'From your recipes': [...mine.values()].sort() }), ...COMMON }).map(([g, items]) => { const left = items.filter((i) => !hasIt(i)); return left.length ? `<details class="sub" data-g="${esc(g)}" ${ui.groups[g] ? 'open' : ''}><summary>${esc(g)}<small>${left.length}</small></summary><div class="wrapchips">${left.map((i) => `<button class="chip" data-act="haveAdd" data-v="${esc(i)}">${ic('plus')}${esc(i)}</button>`).join('')}</div></details>` : ''; }).join('');
   const found = [...recipes.values()].map((r) => ({ r, ...Kitchen.match(r, S.have) })).filter((f) => f.hit.length).sort((a, b) => a.need.length - b.need.length || b.hit.length - a.hit.length || a.r.name.localeCompare(b.r.name));
   return `<div class="head blue"><h1>What can I make?</h1></div>
     <div class="panel"><form class="row" data-form="have"><input id="have" type="text" data-guess placeholder="Type an ingredient" aria-label="Add an ingredient you have" autocomplete="off" autocapitalize="none" enterkeyhint="done"><button class="chip" style="background:#000;color:#fff;min-height:50px;padding:0 20px">Add</button></form><div class="guesses"></div>
@@ -535,6 +536,66 @@ async function keepAwake() {
 document.addEventListener('pointerup', () => { if (S.timers.length) wakeAudio(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.timers.length) { tickTimers(); keepAwake(); } });
 
+/* ---------- walk-through ---------- */
+// One saved value says whether this is a first visit. The ? button runs the walk-through again at any time.
+const TOURED = 'recipes-toured';
+const firstTime = () => { try { return !localStorage.getItem(TOURED); } catch { return false; } };
+let tour = null, tourTick = null;
+function tourSteps() {
+  const r = recipes.get(SAMPLE) || home1(), at = r && 'r/' + r.id, I = () => { ui.side = 'I'; }, St = () => { ui.side = 'S'; };
+  return [
+    { at: '', title: 'Welcome', text: `Here's a quick look around. You can tap and try things as we go.${isApple && !installed ? ' Add this to your Home Screen before you start saving recipes: tap Share, then Add to Home Screen.' : ''}` },
+    { at: '', on: '#q', title: 'Find a recipe', text: 'Search by name or by anything in it, like "banana". The colored buttons below show one section at a time.' },
+    ...(r ? [
+      { at, on: '.vers', or: '[data-act=versionSheet]', title: 'Versions', text: 'Keep different takes on one recipe, like v1 and v2. The star marks the default, which opens first. Tap + to add another.' },
+      { at, pre: I, on: '.seg', title: 'Ingredients', text: 'Tick them off as you go. Anything marked Optional can be left out.' },
+      { at, pre: St, on: '.steptimes', or: '.seg', title: 'Timers', text: 'Steps with a time get a Start button. Several can run at once. Keep the app open to hear them.' },
+      { at, pre: I, on: '[data-act=made]', title: 'I made this', text: 'Save the date, a photo and what to change next time. Each day you cook it is kept here.' },
+      { at, on: '.tools', title: isPhone && navigator.share ? 'Share, favorite and edit' : 'Favorite and edit', text: `${isPhone && navigator.share ? 'Send the recipe as a link, tap' : 'Tap'} the heart to keep it in Favorites, or the pencil to change anything.` },
+    ] : []),
+    { at: 'have', on: '[data-form=have]', title: 'What can I make?', text: 'Add what you have in the kitchen, and your recipes are sorted by how little is missing.' },
+    { at: 'list', on: '[data-act=pick]', title: 'Shopping list', text: 'Pick the recipes you want to make. Everything you need is added up and sorted by store section.' },
+    { at: 'add', on: '.rows.ingredients', title: 'Add your own', text: 'Put the amount on the left and the ingredient on the right. Suggestions pop up as you type, and you can paste in a whole list.' },
+    { at: '', on: '[data-act=backup]', title: 'Back up', text: 'Recipes live only on this device. Save a copy to your files here. You get a reminder once a month.' },
+    { at: '', on: '[data-act=tour]', title: "That's it", text: 'Tap the question mark whenever you want to see this again.' },
+  ];
+}
+const home1 = () => sorted()[0];
+function startTour() { tour = { i: 0, steps: tourSteps() }; document.body.insertAdjacentHTML('beforeend', '<div id="spot" hidden></div><section id="tour" role="dialog" aria-label="Walk-through"></section>'); showTour(); tourTick = setInterval(placeTour, 120); }
+function showTour() {
+  const s = tour.steps[tour.i], n = tour.steps.length; s.pre?.(); tour.moved = false;
+  history.replaceState(history.state, '', '#/' + s.at); here = location.hash; render();
+  $('#tour').innerHTML = `<h2>${esc(s.title)}</h2><p>${esc(s.text)}</p><div class="row"><small>${tour.i + 1} of ${n}</small>${tour.i ? '<button class="chip" data-act="tourBack">Back</button>' : '<button class="chip" data-act="tourEnd">Skip</button>'}<button class="chip go" data-act="tourNext">${tour.i === n - 1 ? 'Done' : tour.i ? 'Next' : 'Show me'}</button></div>${tour.i && tour.i < n - 1 ? `<button class="shut" data-act="tourEnd" aria-label="End the walk-through">${ic('x')}</button>` : ''}`;
+  placeTour(); $('#tour .go').focus({ preventScroll: true });
+}
+// Keeps the highlight on its target while she scrolls or tries things. Nothing is blocked.
+function placeTour() {
+  const s = tour.steps[tour.i], el = s.on && ($(s.on, $('#view')) || (s.or && $(s.or, $('#view')))), spot = $('#spot'), card = $('#tour');
+  if (el && !tour.moved) { tour.moved = true; scrollTo(0, Math.max(0, el.getBoundingClientRect().top + scrollY - 110)); }
+  const b = el?.getBoundingClientRect(); spot.hidden = !b;
+  if (!b) { card.classList.remove('up'); return; }
+  const top = Math.max(4, b.top - 6), bottom = Math.min(innerHeight - 4, b.bottom + 6), left = Math.max(4, b.left - 6), right = Math.min(innerWidth - 4, b.right + 6);
+  Object.assign(spot.style, { top: top + 'px', left: left + 'px', width: right - left + 'px', height: Math.max(0, bottom - top) + 'px' });
+  // The card goes wherever it hides less of the highlight.
+  card.classList.remove('up'); const hides = () => { const c = card.getBoundingClientRect(); return Math.max(0, Math.min(bottom, c.bottom) - Math.max(top, c.top)); };
+  const low = hides(); if (low) { card.classList.add('up'); if (hides() >= low) card.classList.remove('up'); }
+}
+async function endTour() {
+  clearInterval(tourTick); tour = null; $('#spot').remove(); $('#tour').remove();
+  try { localStorage.setItem(TOURED, '1'); } catch (e) { console.error(e); }
+  history.replaceState(history.state, '', '#/'); here = location.hash; render();
+  await clearStarters();
+}
+// Earlier versions came with 26 recipes. Offer, once, to take out the ones she never touched.
+const spareStarters = () => [...recipes.values()].filter((r) => r.id.startsWith('starter-') && r.group !== SAMPLE && !r.updated && !S.list.ids.includes(r.id) && !S.timers.some((t) => t.recipe === r.id));
+async function clearStarters() {
+  const spare = spareStarters(); if (!spare.length || S.tidied) return;
+  S.tidied = true; const yes = await confirmSheet('Clear out the starter recipes?', `${spare.length} recipes came with the app and you haven't changed them. Anything you added, edited or cooked stays either way.`, `Remove ${spare.length} recipes`, 'Keep them');
+  if (!yes) return saveState();
+  try { await write((t) => { spare.forEach((r) => t.recipes.delete(r.id)); changed(t); }); } catch (e) { S.tidied = false; return failed(e); }
+  spare.forEach((r) => recipes.delete(r.id)); toast('Removed'); render();
+}
+
 /* ---------- backup ---------- */
 const backupDue = () => S.backup.changed > 0 && Date.now() - Math.max(S.backup.last || 0, S.backup.asked || 0) >= 30 * DAY;
 function backupPage() {
@@ -654,6 +715,7 @@ const ACT = {
     const x = Kitchen.split(t.value), amt = el ? rowAmt(el) : $('#addAmt'); if (x.amount && !amt.value.trim()) amt.value = x.amount;
     t.value = n; t.focus(); t.setSelectionRange(n.length, n.length); if (el) syncRows(el.parentNode);
   },
+  tour: () => startTour(), tourEnd: endTour, tourBack: () => { tour.i--; showTour(); }, tourNext: () => { if (tour.i === tour.steps.length - 1) return endTour(); tour.i++; showTour(); },
   rowOpt: (b) => { const el = b.closest('.item'); setOpt(el, !el.dataset.opt); syncRows(el.parentNode); },
   setMain: async () => {
     const r = current();
@@ -752,7 +814,7 @@ document.addEventListener('change', async (e) => {
   else if (kind === 'made' && M && M === madeState) { if (M.photo) dropThumb(M.photo.id); addThumb(p); M.photo = p; madeSheet(r); }
   else if (kind === 'cover' && r) await update({ ...recipes.get(r.id), photo: p.id }, [p]);
 });
-document.addEventListener('toggle', (e) => { if (e.target.id === 'quick') ui.quick = e.target.open; }, true);
+document.addEventListener('toggle', (e) => { if (e.target.id === 'quick') ui.quick = e.target.open; else if (e.target.dataset?.g) ui.groups[e.target.dataset.g] = e.target.open; }, true);
 $('#dlg').addEventListener('cancel', () => { if (madeState?.photo) dropThumb(madeState.photo.id); madeState = null; });
 
 let popped = false, here = location.hash;
@@ -775,9 +837,14 @@ addEventListener('hashchange', () => {
     R.forEach((r) => recipes.set(r.id, r));
     await new Promise((ok, no) => { const c = store('photos').openCursor(); c.onsuccess = () => { if (!c.result) return ok(); const { id, type, thumb } = c.result.value; addThumb({ id, type, thumb }); c.result.continue(); }; c.onerror = () => no(c.error); });
     if (!S.started) {
-      S.started = true; S.backup.asked = Date.now(); // the first monthly reminder comes 30 days from now
+      S.started = S.sample = S.tidied = true; S.backup.asked = Date.now(); // the first monthly reminder comes 30 days from now
       await write((t) => { STARTERS.forEach((r) => t.recipes.put(r)); saveState(t); });
       STARTERS.forEach((r) => recipes.set(r.id, r));
+    } else if (!S.sample) {
+      // Apps set up earlier get the newer banana bread, but only if theirs was never changed.
+      S.sample = true; const was = recipes.get(SAMPLE), swap = was && !was.updated ? STARTERS.filter((r) => r.group === SAMPLE) : [];
+      await write((t) => { swap.forEach((r) => t.recipes.put(r)); saveState(t); });
+      swap.forEach((r) => recipes.set(r.id, r));
     }
   } catch (e) {
     console.error(e); $('#view').innerHTML = '<div class="empty stack"><h1 style="font-size:32px">Recipes could not open</h1><p>This browser is not letting the app store anything. Private browsing can cause that. Try a normal window.</p></div>'; return;
@@ -789,4 +856,4 @@ addEventListener('hashchange', () => {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
 // Phones keep the app open for days, so check again whenever it comes back into view.
-document.addEventListener('visibilitychange', () => { if (!document.hidden && db && !$('#dlg').open && route[0] === '' && backupDue()) { ui.due = true; go('backup'); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && db && !tour && !$('#dlg').open && route[0] === '' && backupDue()) { ui.due = true; go('backup'); } });

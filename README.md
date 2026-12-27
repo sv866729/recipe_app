@@ -10,7 +10,9 @@ A recipe app that runs in the browser and works offline. Plain HTML, CSS and Jav
 - Timers: a step that mentions a time gets a Start button, more can be added to any step, and the countdown stays on screen everywhere in the app
 - Pick recipes and get one shopping list, added up and grouped by store section
 - Share a recipe from an iPhone as a link. The recipe travels inside the link itself, without its photo or notes
-- 26 starter recipes with photos, which can be edited or deleted
+- One starter recipe that uses every feature, and can be edited or deleted
+- 300 everyday ingredients to tap or pick from while typing
+- A first-time walk-through, which the ? button runs again
 - A monthly reminder to save a backup file
 
 ## Hosting
@@ -25,7 +27,7 @@ Recipes and photos stay in the browser's own storage on each device. Nothing is 
 
 - `app.js` screens, storage, photos, sharing and backup
 - `kitchen.js` reading ingredient lines, matching and shopping lists. Test with `node --test tests/kitchen.test.js`
-- `starters.js` the starter recipes and everyday ingredients
+- `starters.js` the starter recipe, photo credits and everyday ingredients
 - `sw.js` offline support
 
 ## License

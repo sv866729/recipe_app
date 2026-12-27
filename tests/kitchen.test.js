@@ -71,7 +71,7 @@ test('keeps the amount apart from the ingredient', () => {
   assert.equal(K.shopping([{ name: 'A', ingredients: ['1 cup\tmilk'] }, { name: 'B', ingredients: ['2 cups milk'] }], [])[0].text, '3 cups milk');
 });
 test('splitting a starter ingredient does not change what it means', () => {
-  for (const r of require('../starters.js').STARTERS) for (const l of r.ingredients) {
+  for (const r of [...require('../starters.js').STARTERS, ...require('./recipes.js').RECIPES]) for (const l of r.ingredients) {
     const { amount, name } = K.split(l), a = K.parse(l), b = K.parse(K.join(amount, name));
     assert.deepEqual([b.qty, b.unit, b.key], [a.qty, a.unit, a.key], l);
   }
@@ -112,7 +112,7 @@ test('amounts only take known measurements', () => {
   const ok = { '': '', 2: '2', '1/2 Cup': '1/2 cup', '2 cup': '2 cups', '2 Tablespoons': '2 tbsp', '1 1/2 pounds': '1 1/2 lb', '2c': '2 cups', '1-2 cloves': '1-2 cloves', '1 cups': '1 cup', '½ tsp.': '½ tsp', '2 loaf': '2 loaves', '8 fl. oz': '8 fl oz', pinch: 'pinch', 'a pinch': 'a pinch', 'To taste': 'to taste', '1 (14 oz) can': '1 (14 oz) can', '1 14-oz can': '1 14-oz can' };
   for (const [a, b] of Object.entries(ok)) assert.equal(K.measure(a), b, a);
   for (const bad of ['2 glugs', 'some', 'lots', '2 big', '2 cu', 'steak', '1/2/3', '2 cups steak', 'constructor']) assert.equal(K.measure(bad), null, bad);
-  for (const r of require('../starters.js').STARTERS) for (const l of r.ingredients) { const x = K.split(l), m = K.measure(x.amount); assert.notEqual(m, null, l); const a = K.parse(l), b = K.parse(K.join(m, x.name)); assert.deepEqual([b.qty, b.unit, b.key], [a.qty, a.unit, a.key], l); }
+  for (const r of [...require('../starters.js').STARTERS, ...require('./recipes.js').RECIPES]) for (const l of r.ingredients) { const x = K.split(l), m = K.measure(x.amount); assert.notEqual(m, null, l); const a = K.parse(l), b = K.parse(K.join(m, x.name)); assert.deepEqual([b.qty, b.unit, b.key], [a.qty, a.unit, a.key], l); }
 });
 test('guesses the measurement being typed', () => {
   assert.deepEqual(K.measures('2 t').slice(0, 2), ['2 tbsp', '2 tsp']); assert.equal(K.measures('1/2 cu')[0], '1/2 cup');
@@ -133,4 +133,12 @@ test('ingredients and steps can be optional', () => {
   assert.equal(K.shopping([A], [])[0].optional, true); assert.deepEqual([K.shopping([A, B], [])[0].optional, K.shopping([A, B], [])[0].text], [false, '1 1/2 cups walnuts']);
   const s = K.step(K.joinStep('Toast the nuts 5 minutes', [-300, 60], true)); assert.deepEqual([s.text, s.timers, s.optional], ['Toast the nuts 5 minutes', [60], true]);
   assert.deepEqual([K.joinStep('Mix', [], false), K.step('Mix').optional], ['Mix', false]);
+});
+
+test('the 300 everyday ingredients are listed once each and have a store section', () => {
+  const all = Object.values(require('../starters.js').COMMON).flat();
+  assert.equal(all.length, 300); assert.equal(new Set(all).size, 300);
+  const by = (n) => K.shopping([{ name: 'x', ingredients: ['2\t' + n] }], [])[0].aisle;
+  assert.deepEqual(all.filter((n) => by(n) === 'Everything else'), []);
+  for (const [n, a] of [['flour tortillas', 'Bread and tortillas'], ['hot dogs', 'Meat and fish'], ['hot dog buns', 'Bread and tortillas'], ['cream of chicken soup', 'Pantry'], ['ginger', 'Produce'], ['ground ginger', 'Pantry'], ['garlic', 'Produce'], ['olive oil', 'Pantry'], ['pepper jack cheese', 'Dairy and eggs']]) assert.equal(by(n), a, n);
 });
