@@ -22,7 +22,7 @@ const write = (fn) => new Promise((ok, no) => {
 });
 
 const recipes = new Map(), thumbs = new Map();
-let S = { have: [], list: { ids: [], got: {}, out: {}, extra: [] }, backup: { last: null, asked: null, changed: 0 }, started: false, tipOff: false, timers: [], aisles: {}, mine: {} };
+let S = { have: [], list: { ids: [], got: {}, out: {}, extra: [] }, backup: { last: null, asked: null, changed: 0 }, started: false, tipOff: false, timers: [], aisles: {}, mine: {}, ring: 'app' };
 const ui = { cat: 'All', q: '', side: 'I', ticks: {}, pick: null, scroll: {}, quick: false, groups: { 'From your recipes': true, Vegetables: true } };
 let route = [''], formState = null, fullUrl = null, shareLink = null, shared = null, backupFile = null, seq = 0;
 
@@ -532,13 +532,59 @@ function timerSheet(el) {
   pickFor = el;
   sheet(`<h2>${el ? `Timer for step ${[...el.parentNode.children].indexOf(el) + 1}` : 'Set a timer'}</h2><div class="wrapchips">${[1, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 480].map((m) => `<button class="chip yellow" data-act="timerPick" data-secs="${m * 60}">${spell(m * 60)}</button>`).join('')}</div>
     <form class="row" data-form="timer" style="margin:14px 0"><input name="h" type="text" inputmode="decimal" placeholder="Hours" aria-label="Hours" autocomplete="off"><input name="m" type="text" inputmode="decimal" placeholder="Minutes" aria-label="Minutes" autocomplete="off"><button class="chip" style="background:#000;color:#fff;min-height:50px">${el ? 'Add' : 'Start'}</button></form>
-    <p style="font-size:15px">${el ? 'It shows up as a Start button in this step when you cook.' : 'Keep this app open to hear it. Phones silence web apps once the screen locks.'}</p><button class="link" style="width:100%" data-act="closeSheet">Cancel</button>`);
+    ${el ? '<p style="font-size:15px">It shows up as a Start button in this step when you cook.</p>' : `<p style="font-size:15px">${RINGS[ringMode()].note}</p><button class="btn" data-act="ringSheet" style="margin-top:14px">${ic('clock')}How timers ring</button>`}<button class="link" style="width:100%" data-act="closeSheet">Cancel</button>`);
 }
+/* How timers ring. 'app' beeps while the app is on screen. 'sound' plays a silent track that ends in the alarm, like a music app,
+   so it can carry on with the phone locked. 'clock' hands the time to the iPhone's own timer through a Shortcut she makes once. */
+const RINGS = {
+  app: { name: 'In the app', note: 'Beeps while this app is open on screen. Phones silence it once the screen locks.' },
+  sound: { name: 'Background sound (trial)', note: 'Meant to ring with the phone locked, for timers up to 2 hours. It can stop music that is playing.' },
+  clock: { name: "iPhone's Clock", note: "Uses the iPhone's own timer, so it rings with the phone locked. Pause or stop it in Clock." },
+};
+const ringMode = () => (S.ring === 'clock' && !isApple ? 'app' : RINGS[S.ring] ? S.ring : 'app');
+const SHORTCUT = 'Recipe Timer';
+function openUrl(u) { location.href = u; }
+function ringSheet() {
+  const m = ringMode();
+  sheet(`<h2>How timers ring</h2><div class="places" role="group" aria-label="How timers ring">${Object.entries(RINGS).filter(([k]) => k !== 'clock' || isApple).map(([k, x]) => `<button class="line ${k === m ? 'on' : ''}" data-act="ringSet" data-v="${k}" aria-pressed="${k === m}"><span>${x.name}</span>${k === m ? ic('check') : ''}</button>`).join('')}</div>
+    <p style="font-size:15px;margin-top:14px">${RINGS[m].note}</p>${m === 'clock' ? `<p style="font-size:15px;margin-top:12px"><b>Set this up once:</b></p><ol class="how"><li>Open the Shortcuts app and tap +.</li><li>Add the action called Start Timer.</li><li>Tap its number and choose Shortcut Input. Leave it on minutes.</li><li>Name the shortcut <b>${SHORTCUT}</b>, exactly like that.</li></ol>` : ''}
+    <div class="stack" style="margin-top:16px"><button class="btn yellow" data-act="ringTest">Test with 1 minute</button><button class="btn" data-act="closeSheet">Done</button></div>${m === 'app' ? '' : '<p style="font-size:15px;margin-top:14px">Start the test, lock the phone, and see if it rings.</p>'}`);
+}
+// One sound file: silence until each timer ends, then a minute of beeps. Nothing in the app has to be awake for it to ring.
+const SOUND_MAX = 7200, RATE = 8000, RING = 60;
+function alarmFile(ends) {
+  const n = Math.ceil((Math.max(...ends) + RING) * RATE), data = new Uint8Array(44 + n + (n % 2)).fill(128), v = new DataView(data.buffer);
+  const word = (at, t) => { for (let i = 0; i < 4; i++) data[at + i] = t.charCodeAt(i); };
+  word(0, 'RIFF'); v.setUint32(4, data.length - 8, true); word(8, 'WAVE'); word(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, RATE, true); v.setUint32(28, RATE, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); word(36, 'data'); v.setUint32(40, n, true);
+  for (const end of ends) for (let s = 0; s < RING; s += 1.5) for (const at of [0, 0.22, 0.44]) {
+    const from = Math.round((end + s + at) * RATE); if (from < 0) continue;
+    for (let i = 0; i < 0.16 * RATE && from + i < n; i++) data[44 + from + i] = 128 + (Math.floor((i * 880 * 2) / RATE) % 2 ? 60 : -60);
+  }
+  return new Blob([data], { type: 'audio/wav' });
+}
+let track = null, trackUrl = null;
+const trackOn = () => !!track && !track.paused && !track.ended;
+const trackEnds = () => S.timers.filter((t) => t.left == null).map((t) => (t.end - Date.now()) / 1000).filter((s) => s > -RING && s <= SOUND_MAX);
+// Rebuilt whenever a timer changes. Has to run inside a tap, or the phone refuses to play it.
+function syncTrack() {
+  const ends = ringMode() === 'sound' ? trackEnds() : [];
+  if (!ends.length && !track) return;
+  track ??= new Audio(); track.pause(); if (trackUrl) { URL.revokeObjectURL(trackUrl); trackUrl = null; }
+  if (!ends.length) { track.removeAttribute('src'); track.load(); return; }
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = 'playback';
+    trackUrl = URL.createObjectURL(alarmFile(ends)); track.src = trackUrl; track.play().catch((e) => { if (e.name !== 'AbortError') console.warn(e); });
+    if ('mediaSession' in navigator && window.MediaMetadata) navigator.mediaSession.metadata = new MediaMetadata({ title: `Timer rings at ${new Date(Date.now() + Math.min(...ends.map((s) => Math.max(0, s))) * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`, artist: "What's cooking" });
+  } catch (e) { console.error(e); }
+}
+document.addEventListener('click', () => { if (ringMode() === 'sound' && !trackOn() && trackEnds().length) syncTrack(); });
 function startTimer(secs, label, recipe, step) {
+  if (ringMode() === 'clock') { openUrl(`shortcuts://run-shortcut?name=${encodeURIComponent(SHORTCUT)}&input=text&text=${Math.max(1, Math.round(secs / 60))}`); return toast("Sent to your iPhone's Clock"); }
   S.timers.push({ id: uid(), label, secs, step, recipe: recipe || '', end: Date.now() + secs * 1000, left: null });
-  wakeAudio(); toast(secs >= 3600 ? 'Timer started. It keeps counting if you leave, but only beeps with the app open.' : 'Timer started. Keep the app open to hear it.'); timersChanged();
+  wakeAudio(); toast(ringMode() === 'sound' && secs <= SOUND_MAX ? 'Timer started. It should ring even if you lock the phone.' : secs >= 3600 ? 'Timer started. It keeps counting if you leave, but only beeps with the app open.' : 'Timer started. Keep the app open to hear it.'); timersChanged();
 }
-function timersChanged() { saveState(); drawTimers(); }
+function timersChanged() { saveState(); drawTimers(); syncTrack(); }
 function drawTimers() {
   const box = $('#timers'), T = S.timers;
   box.innerHTML = T.map((t) => `<div class="timer" data-id="${esc(t.id)}"><a href="#/${recipes.has(t.recipe) ? 'r/' + esc(t.recipe) : ''}"><b></b><span>${t.left == null && t.end - Date.now() >= 1800000 ? `Ends ${new Date(t.end).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}, ` : ''}${esc(t.label)}</span></a>
@@ -569,7 +615,7 @@ function wakeAudio() {
 }
 function beep() {
   navigator.vibrate?.([200, 100, 200]);
-  if (!audio || audio.state !== 'running') return;
+  if (trackOn() || !audio || audio.state !== 'running') return;
   for (const at of [0, 0.22, 0.44]) {
     const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + at;
     o.type = 'square'; o.frequency.value = 880; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
@@ -785,6 +831,7 @@ const ACT = {
     timersChanged();
   },
   timerSheet: (b) => timerSheet(b.closest('.item')),
+  ringSheet: () => ringSheet(), ringSet: (b) => { S.ring = b.dataset.v; saveState(); syncTrack(); ringSheet(); }, ringTest: () => { closeSheet(); startTimer(60, 'Test', ''); },
   timerPick: (b) => pickTime(+b.dataset.secs),
   timerPause: (b) => { pauseTimer(timer(b)); timersChanged(); },
   timerMore: (b) => { const t = timer(b); if (t.left != null) t.left += 60000; else t.end = Math.max(t.end, Date.now()) + 60000; timersChanged(); },

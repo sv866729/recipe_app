@@ -157,6 +157,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; } legend { margin-bot
 .addline { margin-top: 14px; } .addline .sq { width: 50px; height: 50px; }
 
 /* timers */
+.how { margin: 6px 0 0; padding-left: 22px; font-size: 15px; line-height: 1.45; display: grid; gap: 4px; list-style: decimal; }
 .steptimes .chip { font-variant-numeric: tabular-nums; } .chip[data-s=on], .chip[data-s=paused] { background: var(--blue); min-width: 96px; font-size: 18px; font-weight: 900; } .chip[data-s=done] { background: var(--red); }
 .steptimes { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 0 12px 38px; border-bottom: 2px solid #000; } .line:has(+ .steptimes) { border-bottom: 0; padding-bottom: 0; } .steptimes .chip svg { width: 18px; height: 18px; }
 #timers { position: fixed; z-index: 6; left: 0; right: 0; bottom: var(--nav); max-height: 40vh; overflow-y: auto; background: #000; }
