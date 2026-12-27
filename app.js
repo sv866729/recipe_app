@@ -295,7 +295,10 @@ function ownSheet() {
   sheet(`<h2>Your ingredients</h2><p>Tap one to change its section.</p><div class="places">${L.map(([k, x]) => `<div class="buy"><button class="line" data-act="ownMove" data-k="${esc(k)}"><span>${esc(x.name)}</span><em>${esc(x.group)}</em></button><button class="dots" data-act="ownDrop" data-k="${esc(k)}" aria-label="Remove ${esc(x.name)}">${ic('x')}</button></div>`).join('')}</div><button class="btn" data-act="closeSheet" style="margin-top:18px">Done</button>`);
 }
 const hasIt = (n) => S.have.some((h) => Kitchen.keyOf(h) === Kitchen.keyOf(n));
-function addHave(n) { if (!hasIt(n)) S.have.push(n.toLowerCase()); }
+// The pantry only says that she has something, never how much: "2 onions" is kept as "onions". "2% milk" and "7up" are names.
+const noAmount = (n) => { const { amount, name } = Kitchen.split(n); return amount && /^[a-z]/i.test(name) && n.trim().startsWith(amount + ' ') ? name : n.trim(); };
+function addHave(n) { n = noAmount(n).toLowerCase(); if (n && !hasIt(n)) S.have.push(n); }
+const pantryName = (i) => (i.key?.startsWith('canned ') && !/^canned /i.test(i.name) ? 'canned ' + i.name : i.name);
 // Guesses sit under the box being typed in. Tapping one uses the name already known, so near-copies don't pile up.
 let guessNames = null;
 const guessBox = (t) => (t.closest('.item') ? $('.guesses', t.closest('.item')) : t.closest('form').nextElementSibling);
@@ -372,7 +375,7 @@ function moveSheet(k) {
   sheet(`<h2>Where do you find ${esc(it.name)}?</h2><p>The app remembers this for next time.</p><div class="places" role="group" aria-label="Store section">${Kitchen.ORDER.map((a) => `<button class="line ${a === it.aisle ? 'on' : ''}" data-act="moveTo" data-k="${esc(it.key)}" data-n="${esc(it.name)}" data-v="${a}" aria-pressed="${a === it.aisle}"><span>${a}</span>${a === it.aisle ? ic('check') : ''}</button>`).join('')}</div><button class="btn" data-act="closeSheet" style="margin-top:18px">Cancel</button>`);
 }
 function listPage() {
-  const L = listed(), { home: athome } = listItems(), have = athome.filter((i) => i.have), basics = athome.filter((i) => !i.have), chips = (l) => `<div class="wrapchips">${l.map((i) => `<button class="chip" data-act="outOf" data-k="${esc(i.key)}" aria-label="Buy ${esc(i.text)}">${esc(i.text)}</button>`).join('')}</div>`, buy = toBuy(), item = ({ k, key, name, text, note }) => `<div class="buy"><button class="line ${S.list.got[k] ? 'done' : ''}" data-act="got" data-k="${esc(k)}" aria-pressed="${!!S.list.got[k]}"><i>${ic('check')}</i><span>${esc(text)}</span>${note ? `<em>${esc(note)}</em>` : ''}</button>${key ? `<button class="dots" data-act="move" data-k="${esc(k)}" aria-label="Move ${esc(name)} to another section">${ic('dots')}</button>` : ''}</div>`;
+  const L = listed(), { home: athome } = listItems(), have = athome.filter((i) => i.have), basics = athome.filter((i) => !i.have), chips = (l) => `<div class="wrapchips">${l.map((i) => `<button class="chip" data-act="outOf" data-k="${esc(i.key)}" aria-label="Buy ${esc(pantryName(i))}">${esc(pantryName(i))}</button>`).join('')}</div>`, buy = toBuy(), item = ({ k, key, name, text, note }) => `<div class="buy"><button class="line ${S.list.got[k] ? 'done' : ''}" data-act="got" data-k="${esc(k)}" aria-pressed="${!!S.list.got[k]}"><i>${ic('check')}</i><span>${esc(text)}</span>${note ? `<em>${esc(note)}</em>` : ''}</button>${key ? `<button class="dots" data-act="move" data-k="${esc(k)}" aria-label="Move ${esc(name)} to another section">${ic('dots')}</button>` : ''}</div>`;
   const any = L.length || S.list.extra.length;
   return `<div class="head yellow"><h1>Shopping</h1>${any ? sq(navigator.share ? 'Send this list' : 'Copy this list', 'share', 'sendList') : ''}</div>
     ${L.length ? `<div class="dishes">${L.map((r) => pic(cover(r))).filter(Boolean).slice(0, 3).join('')}<span>${esc(L.map(title).join(', '))}</span></div>` : ''}
@@ -770,7 +773,7 @@ const ACT = {
   got: (b) => { const k = b.dataset.k, on = !S.list.got[k]; if (on) S.list.got[k] = true; else delete S.list.got[k]; saveState(); b.classList.toggle('done', on); b.setAttribute('aria-pressed', on); $('#bought').innerHTML = boughtBtn(); },
   putAway: () => {
     const L = bought(), typed = new Set(L.map((i) => i.k)); if (!L.length) return;
-    for (const i of L) { addHave(i.key?.startsWith('canned ') && !/^canned /i.test(i.name) ? 'canned ' + i.name : i.name); delete S.list.got[i.k]; delete S.list.out[i.k]; }
+    for (const i of L) { addHave(pantryName(i)); delete S.list.got[i.k]; delete S.list.out[i.k]; }
     S.list.extra = S.list.extra.filter((x) => !typed.has('+' + x.id));
     saveState(); render(true); toast(`${L.length} thing${L.length === 1 ? ' is' : 's are'} in your pantry`);
   },
@@ -915,7 +918,7 @@ addEventListener('hashchange', () => {
   try {
     db = await openDb();
     const [R, saved] = await Promise.all([ask(store('recipes').getAll()), ask(store('kv').get('state'))]);
-    if (saved) S = { ...S, ...saved };
+    if (saved) { S = { ...S, ...saved }; const was = S.have; S.have = []; was.forEach(addHave); }
     R.forEach((r) => recipes.set(r.id, r));
     await new Promise((ok, no) => { const c = store('photos').openCursor(); c.onsuccess = () => { if (!c.result) return ok(); const { id, type, thumb } = c.result.value; addThumb({ id, type, thumb }); c.result.continue(); }; c.onerror = () => no(c.error); });
     if (!S.started) {
