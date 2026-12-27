@@ -8,7 +8,7 @@ A recipe app that runs in the browser and works offline. Plain HTML, CSS and Jav
 - Ingredients and steps can be marked optional
 - A recipe can have versions, such as v1 and v2 or alcoholic and non-alcoholic, with one set as the default
 - Timers: a step that mentions a time gets a Start button, more can be added to any step, and the countdown stays on screen everywhere in the app
-- Pick recipes and get one shopping list, added up and grouped by store section
+- Pick recipes and get one shopping list, added up and grouped by store section. Ticked things go into the pantry with one tap
 - Share a recipe from an iPhone as a link. The recipe travels inside the link itself, without its photo or notes
 - One starter recipe that uses every feature, and can be edited or deleted
 - A shopping list sorted by store section, which remembers where she moves things

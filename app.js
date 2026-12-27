@@ -364,6 +364,9 @@ function toBuy() {
   return [...listItems().buy.map((i) => ({ k: i.key, key: i.key, name: i.name, text: i.text, aisle: i.aisle, optional: i.optional, note: [i.optional && 'Optional', many && i.dishes.join(', ')].filter(Boolean).join(', ') })),
     ...S.list.extra.map((x) => { const i = Kitchen.shopping([{ name: '', ingredients: [x.text] }], S.have, S.aisles)[0]; return { k: '+' + x.id, key: i?.key, name: i?.name || x.text, text: x.text, aisle: i?.aisle || 'Everything else', note: i?.have ? 'You have this' : '' }; })];
 }
+// Ticked things that belong in the pantry. Something typed in that isn't food, like paper towels, stays on the list.
+const bought = () => toBuy().filter((i) => S.list.got[i.k] && !(i.k[0] === '+' && i.aisle === 'Everything else' && !knownNames().has(i.key)));
+function boughtBtn() { const n = bought().length; return n ? `<button class="btn green" data-act="putAway" style="margin-top:18px">${ic('fridge')}Put ${n} ticked thing${n === 1 ? '' : 's'} in my pantry</button>` : ''; }
 function moveSheet(k) {
   const it = toBuy().find((i) => i.k === k); if (!it) return;
   sheet(`<h2>Where do you find ${esc(it.name)}?</h2><p>The app remembers this for next time.</p><div class="places" role="group" aria-label="Store section">${Kitchen.ORDER.map((a) => `<button class="line ${a === it.aisle ? 'on' : ''}" data-act="moveTo" data-k="${esc(it.key)}" data-n="${esc(it.name)}" data-v="${a}" aria-pressed="${a === it.aisle}"><span>${a}</span>${a === it.aisle ? ic('check') : ''}</button>`).join('')}</div><button class="btn" data-act="closeSheet" style="margin-top:18px">Cancel</button>`);
@@ -377,6 +380,7 @@ function listPage() {
     ${have.length ? `<div class="home green"><h2>You have</h2><p>These are in <button class="link" data-act="toPantry" style="min-height:0;padding:0">your pantry</button>, so they're not on the list. Tap one to buy it anyway.</p>${chips(have)}</div>` : ''}
     ${basics.length ? `<div class="home"><p><b>Basics.</b> Most kitchens have these. Tap one if you're out.</p>${chips(basics)}</div>` : ''}
     <div class="lists">${Kitchen.ORDER.map((a) => { const g = buy.filter((i) => i.aisle === a); return g.length ? `<section class="group"><h2>${a}</h2>${g.map(item).join('')}</section>` : ''; }).join('')}</div>
+    <div id="bought">${boughtBtn()}</div>
     ${buy.length ? `<p class="movehint">In the wrong section? Tap ${ic('dots')} to move it.</p>` : ''}
     ${any ? '' : '<p style="font-size:17px;padding:20px 0 4px">Pick the recipes you want to make, and everything you need gets added up here.</p>'}
     <form class="row" data-form="extra" style="margin:18px 0"><input id="extra" type="text" placeholder="Add something else" aria-label="Add something else" autocomplete="off" enterkeyhint="done"><button class="sq" aria-label="Add">${ic('plus')}</button></form>
@@ -763,7 +767,13 @@ const ACT = {
   needShop: (b) => { const id = b.dataset.id, on = S.list.ids.includes(id); setList(on ? S.list.ids.filter((x) => x !== id) : [...S.list.ids, id]); toast(on ? 'Taken off your shopping list' : 'What you need is on your shopping list'); render(true); },
   pickOne: (b) => { const id = b.dataset.id; ui.pick.has(id) ? ui.pick.delete(id) : ui.pick.add(id); b.setAttribute('aria-pressed', ui.pick.has(id)); drawNav('pick'); },
   makeList: () => { setList([...ui.pick]); history.replaceState(history.state, '', '#/list'); render(); },
-  got: (b) => { const k = b.dataset.k, on = !S.list.got[k]; if (on) S.list.got[k] = true; else delete S.list.got[k]; saveState(); b.classList.toggle('done', on); b.setAttribute('aria-pressed', on); },
+  got: (b) => { const k = b.dataset.k, on = !S.list.got[k]; if (on) S.list.got[k] = true; else delete S.list.got[k]; saveState(); b.classList.toggle('done', on); b.setAttribute('aria-pressed', on); $('#bought').innerHTML = boughtBtn(); },
+  putAway: () => {
+    const L = bought(), typed = new Set(L.map((i) => i.k)); if (!L.length) return;
+    for (const i of L) { addHave(i.key?.startsWith('canned ') && !/^canned /i.test(i.name) ? 'canned ' + i.name : i.name); delete S.list.got[i.k]; delete S.list.out[i.k]; }
+    S.list.extra = S.list.extra.filter((x) => !typed.has('+' + x.id));
+    saveState(); render(true); toast(`${L.length} thing${L.length === 1 ? ' is' : 's are'} in your pantry`);
+  },
   move: (b) => moveSheet(b.dataset.k),
   moveTo: (b) => { S.aisles[b.dataset.k] = b.dataset.v; saveState(); closeSheet(); render(true); toast(`${b.dataset.n.charAt(0).toUpperCase() + b.dataset.n.slice(1)}: ${b.dataset.v}`); },
   outOf: (b) => { S.list.out[b.dataset.k] = true; saveState(); render(true); },

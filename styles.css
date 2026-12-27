@@ -110,6 +110,7 @@ details .sub { border: 0; border-top: 2px solid #000; margin: 0 -12px; } .sub su
 .found .card .big { font-size: 19px; } .found .card p { font-size: 15px; line-height: 1.28; }
 .found .sq { align-self: center; margin-right: 12px; }
 .found.fill h2 { grid-column: 1 / -1; font-size: 24px; margin: 0; padding: 0; } .found.fill .card ~ h2 { margin-top: 10px; }
+#bought .btn { width: calc(100% - 5px); background-color: var(--green); }
 .shelf h2 { font-size: 20px; margin: 6px 0 8px; }
 .found.fill { min-height: 40vh; align-content: start; }
 
