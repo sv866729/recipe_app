@@ -155,3 +155,10 @@ test('chicken breasts and thighs are separate, and plain chicken could be either
   assert.deepEqual(list.map((e) => [e.key, e.atHome, e.aisle]), [['chicken breast', false, 'Meat and fish'], ['chicken thigh', true, 'Meat and fish']]);
   const all = Object.values(require('../starters.js').COMMON).flat(); assert.equal(new Set(all.map(K.keyOf)).size, 300);
 });
+
+test('sections she picked win over the word lists', () => {
+  const by = (n, sections) => K.shopping([{ name: 'x', ingredients: [n] }], [], sections)[0].aisle;
+  assert.equal(by('2 paper towels'), 'Everything else'); assert.equal(by('2 paper towels', { 'paper towel': 'Pantry' }), 'Pantry');
+  assert.equal(by('1 lb Paper Towel', { 'paper towel': 'Pantry' }), 'Pantry'); assert.equal(by('constructor'), 'Everything else');
+  for (const [n, a] of [['butter lettuce', 'Produce'], ['firm tofu', 'Produce'], ['dragon fruit', 'Produce'], ['chicken bouillon', 'Pantry'], ['dried apricots', 'Pantry'], ['fennel seeds', 'Pantry'], ['2 tbsp butter', 'Dairy and eggs']]) assert.equal(by(n), a, n);
+});

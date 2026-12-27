@@ -22,7 +22,7 @@ const write = (fn) => new Promise((ok, no) => {
 });
 
 const recipes = new Map(), thumbs = new Map();
-let S = { have: [], list: { ids: [], got: {}, out: {}, extra: [] }, backup: { last: null, asked: null, changed: 0 }, started: false, tipOff: false, timers: [] };
+let S = { have: [], list: { ids: [], got: {}, out: {}, extra: [] }, backup: { last: null, asked: null, changed: 0 }, started: false, tipOff: false, timers: [], aisles: {} };
 const ui = { cat: 'All', q: '', side: 'I', ticks: {}, pick: null, scroll: {}, quick: false, groups: { 'From your recipes': true, Vegetables: true } };
 let route = [''], formState = null, fullUrl = null, shareLink = null, shared = null, backupFile = null, seq = 0;
 
@@ -45,7 +45,7 @@ const SECTIONS = { Dinner: 'yellow', Soup: 'red', Breakfast: 'pink', Sides: 'gre
 const color = (r) => SECTIONS[r.section] || 'white';
 const ICON = {
   book: '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11"/>', fridge: '<rect x="6" y="3" width="12" height="18" rx="2"/><path d="M6 10h12M9 6v1.5M9 13v3"/>',
-  cart: '<path d="M3 4h3l2 11h10l2-8H7"/><circle cx="9" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/>', plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  cart: '<path d="M3 4h3l2 11h10l2-8H7"/><circle cx="9" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/>', plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>', dots: '<path d="M5 12h.01M12 12h.01M19 12h.01"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7"/>', cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', save: '<path d="M12 4v11M8 11l4 4 4-4M5 19h14"/>', left: '<path d="M15 5l-7 7 7 7"/>',
   edit: '<path d="M4 20l1-5L16 4l4 4L9 19z"/>', share: '<path d="M12 15V4M8 7l4-4 4 4M6 11H5v9h14v-9h-1"/>', clock: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>', pause: '<path d="M9 6v12M15 6v12"/>', play: '<path d="M8 5l11 7-11 7z"/>',
   help: '<path d="M8.5 9a3.5 3.5 0 1 1 5.2 3.1c-1.200.7-1.7 1.3-1.7 2.7M12 18.5v.01"/>', star: '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z"/>',
@@ -304,18 +304,28 @@ function pickPage() {
 }
 
 function listItems() {
-  const all = Kitchen.shopping(listed().map((r) => ({ name: title(r), ingredients: r.ingredients })), S.have);
+  const all = Kitchen.shopping(listed().map((r) => ({ name: title(r), ingredients: r.ingredients })), S.have, S.aisles);
   return { buy: all.filter((i) => !i.atHome || S.list.out[i.key]), home: all.filter((i) => i.atHome && !S.list.out[i.key]) };
 }
+// Everything to buy, recipe items and her own extras together, each with its store section.
+function toBuy() {
+  const many = listed().length > 1;
+  return [...listItems().buy.map((i) => ({ k: i.key, key: i.key, name: i.name, text: i.text, aisle: i.aisle, optional: i.optional, note: [i.optional && 'Optional', many && i.dishes.join(', ')].filter(Boolean).join(', ') })),
+    ...S.list.extra.map((x) => { const i = Kitchen.shopping([{ name: '', ingredients: [x.text] }], [], S.aisles)[0]; return { k: '+' + x.id, key: i?.key, name: i?.name || x.text, text: x.text, aisle: i?.aisle || 'Everything else', note: '' }; })];
+}
+function moveSheet(k) {
+  const it = toBuy().find((i) => i.k === k); if (!it) return;
+  sheet(`<h2>Where do you find ${esc(it.name)}?</h2><p>The app remembers this for next time.</p><div class="places" role="group" aria-label="Store section">${Kitchen.ORDER.map((a) => `<button class="line ${a === it.aisle ? 'on' : ''}" data-act="moveTo" data-k="${esc(it.key)}" data-n="${esc(it.name)}" data-v="${a}" aria-pressed="${a === it.aisle}"><span>${a}</span>${a === it.aisle ? ic('check') : ''}</button>`).join('')}</div><button class="btn" data-act="closeSheet" style="margin-top:18px">Cancel</button>`);
+}
 function listPage() {
-  const L = listed(), { buy, home: athome } = listItems(), item = (k, text, note) => `<button class="line ${S.list.got[k] ? 'done' : ''}" data-act="got" data-k="${esc(k)}" aria-pressed="${!!S.list.got[k]}"><i>${ic('check')}</i><span>${esc(text)}</span>${note ? `<em>${esc(note)}</em>` : ''}</button>`;
-  const extra = S.list.extra.map((x) => item('+' + x.id, x.text)).join(''), any = L.length || S.list.extra.length;
+  const L = listed(), { home: athome } = listItems(), buy = toBuy(), item = ({ k, key, name, text, note }) => `<div class="buy"><button class="line ${S.list.got[k] ? 'done' : ''}" data-act="got" data-k="${esc(k)}" aria-pressed="${!!S.list.got[k]}"><i>${ic('check')}</i><span>${esc(text)}</span>${note ? `<em>${esc(note)}</em>` : ''}</button>${key ? `<button class="dots" data-act="move" data-k="${esc(k)}" aria-label="Move ${esc(name)} to another section">${ic('dots')}</button>` : ''}</div>`;
+  const any = L.length || S.list.extra.length;
   return `<div class="head yellow"><h1>Shopping</h1>${any ? sq(navigator.share ? 'Send this list' : 'Copy this list', 'share', 'sendList') : ''}</div>
     ${L.length ? `<div class="dishes">${L.map((r) => pic(cover(r))).filter(Boolean).slice(0, 3).join('')}<span>${esc(L.map(title).join(', '))}</span></div>` : ''}
     <div class="wrap">
     ${athome.length ? `<div class="home green"><p><b>Check at home.</b> Tap anything you're out of to put it on the list.</p><div class="wrapchips">${athome.map((i) => `<button class="chip" data-act="outOf" data-k="${esc(i.key)}">${esc(i.text)}</button>`).join('')}</div></div>` : ''}
-    <div class="lists">${Kitchen.ORDER.map((a) => { const g = buy.filter((i) => i.aisle === a); return g.length ? `<section class="group"><h2>${a}</h2>${g.map((i) => item(i.key, i.text, [i.optional && 'Optional', L.length > 1 && i.dishes.join(', ')].filter(Boolean).join(', '))).join('')}</section>` : ''; }).join('')}
-    ${extra ? `<section class="group"><h2>Also</h2>${extra}</section>` : ''}</div>
+    <div class="lists">${Kitchen.ORDER.map((a) => { const g = buy.filter((i) => i.aisle === a); return g.length ? `<section class="group"><h2>${a}</h2>${g.map(item).join('')}</section>` : ''; }).join('')}</div>
+    ${buy.length ? `<p class="hint">In the wrong section? Tap ${ic('dots')} to move it.</p>` : ''}
     ${any ? '' : '<p style="font-size:17px;padding:20px 0 4px">Pick the recipes you want to make, and everything you need gets added up here.</p>'}
     <form class="row" data-form="extra" style="margin:18px 0"><input id="extra" type="text" placeholder="Add something else" aria-label="Add something else" autocomplete="off" enterkeyhint="done"><button class="sq" aria-label="Add">${ic('plus')}</button></form>
     <div class="acts" style="margin-top:0"><button class="btn blue" data-act="pick">${L.length ? 'Change recipes' : 'Pick recipes'}</button>${any ? '<button class="btn" data-act="clearList">Clear the list</button>' : ''}</div></div>`;
@@ -554,7 +564,7 @@ function tourSteps() {
       { at, on: '.tools', title: isPhone && navigator.share ? 'Share, favorite and edit' : 'Favorite and edit', text: `${isPhone && navigator.share ? 'Send the recipe as a link, tap' : 'Tap'} the heart to keep it in Favorites, or the pencil to change anything.` },
     ] : []),
     { at: 'have', on: '[data-form=have]', title: 'What can I make?', text: 'Add what you have in the kitchen, and your recipes are sorted by how little is missing.' },
-    { at: 'list', on: '[data-act=pick]', title: 'Shopping list', text: 'Pick the recipes you want to make. Everything you need is added up and sorted by store section.' },
+    { at: 'list', on: '[data-act=pick]', title: 'Shopping list', text: 'Pick recipes, and what you need is added up by store section. Tap the dots by an item to move it.' },
     { at: 'add', on: '.rows.ingredients', title: 'Add your own', text: 'Put the amount on the left and the ingredient on the right. Suggestions pop up as you type, and you can paste in a whole list.' },
     { at: '', on: '[data-act=backup]', title: 'Back up', text: 'Recipes live only on this device. Save a copy to your files here. You get a reminder once a month.' },
     { at: '', on: '[data-act=tour]', title: "That's it", text: 'Tap the question mark whenever you want to see this again.' },
@@ -613,7 +623,7 @@ const unb64 = (s) => { const b = atob(s), a = new Uint8Array(b.length); for (let
 async function prepareBackup() {
   backupFile = null; const n = ++seq, changes = S.backup.changed;
   try {
-    const parts = [`{"app":"recipe-app","version":1,"saved":${JSON.stringify(new Date().toISOString())},"have":${JSON.stringify(S.have)},"list":${JSON.stringify(S.list)},"recipes":${JSON.stringify([...recipes.values()])},"photos":[`];
+    const parts = [`{"app":"recipe-app","version":1,"saved":${JSON.stringify(new Date().toISOString())},"have":${JSON.stringify(S.have)},"list":${JSON.stringify(S.list)},"aisles":${JSON.stringify(S.aisles)},"recipes":${JSON.stringify([...recipes.values()])},"photos":[`];
     let first = true;
     for (const id of await ask(store('photos').getAllKeys())) {
       const p = await ask(store('photos').get(id)); if (!p) continue;
@@ -649,7 +659,7 @@ function clean(data) {
     id: r.id, ...(okId(r.group) && { group: r.group, version: str(r.version, 40), main: r.main === true }), name: str(r.name, 200), section: SECTIONS[r.section] ? r.section : 'Other', serves: str(r.serves, 120), time: str(r.time, 120), ingredients: strs(r.ingredients), steps: strs(r.steps), note: str(r.note), fav: r.fav === true, photo: photo(r.photo),
     made: (Array.isArray(r.made) ? r.made : []).filter((m) => okId(m?.id) && /^\d{4}-\d\d-\d\d$/.test(m.date)).map((m) => ({ id: m.id, date: m.date, photo: photo(m.photo) })).sort((a, b) => b.date.localeCompare(a.date)), created: num(r.created), updated: num(r.updated) }));
   const L = data.list || {};
-  return { photos, recipes: list, have: strs(data.have), list: { ids: strs(L.ids), got: Object.fromEntries(Object.entries(L.got || {}).filter(([, v]) => v === true)), out: Object.fromEntries(Object.entries(L.out || {}).filter(([, v]) => v === true)), extra: (Array.isArray(L.extra) ? L.extra : []).filter((x) => okId(x?.id) && str(x.text)).map((x) => ({ id: x.id, text: str(x.text, 200) })) } };
+  return { photos, aisles: Object.fromEntries(Object.entries(data.aisles || {}).filter(([k, v]) => k.length < 200 && Kitchen.ORDER.includes(v))), recipes: list, have: strs(data.have), list: { ids: strs(L.ids), got: Object.fromEntries(Object.entries(L.got || {}).filter(([, v]) => v === true)), out: Object.fromEntries(Object.entries(L.out || {}).filter(([, v]) => v === true)), extra: (Array.isArray(L.extra) ? L.extra : []).filter((x) => okId(x?.id) && str(x.text)).map((x) => ({ id: x.id, text: str(x.text, 200) })) } };
 }
 async function restore(file) {
   let d;
@@ -661,7 +671,7 @@ async function restore(file) {
   const photos = [...new Set(take.flatMap(photoIds))].map((id) => d.photos.get(id));
   const gone = take.flatMap((r) => (recipes.has(r.id) ? photoIds(recipes.get(r.id)).filter((id) => !photoIds(r).includes(id)) : []));
   const before = structuredClone(S);
-  d.have.forEach(addHave);
+  d.have.forEach(addHave); S.aisles = { ...d.aisles, ...S.aisles };
   if (!S.list.ids.length && !S.list.extra.length) S.list = d.list;
   try {
     await write((t) => { photos.forEach((p) => t.photos.put(p)); gone.forEach((id) => t.photos.delete(id)); drop.forEach((r) => t.recipes.delete(r.id)); take.forEach((r) => t.recipes.put(r)); saveState(t); });
@@ -697,10 +707,12 @@ const ACT = {
   pickOne: (b) => { const id = b.dataset.id; ui.pick.has(id) ? ui.pick.delete(id) : ui.pick.add(id); b.setAttribute('aria-pressed', ui.pick.has(id)); drawNav('pick'); },
   makeList: () => { setList([...ui.pick]); history.replaceState(history.state, '', '#/list'); render(); },
   got: (b) => { const k = b.dataset.k, on = !S.list.got[k]; if (on) S.list.got[k] = true; else delete S.list.got[k]; saveState(); b.classList.toggle('done', on); b.setAttribute('aria-pressed', on); },
+  move: (b) => moveSheet(b.dataset.k),
+  moveTo: (b) => { S.aisles[b.dataset.k] = b.dataset.v; saveState(); closeSheet(); render(true); toast(`${b.dataset.n.charAt(0).toUpperCase() + b.dataset.n.slice(1)}: ${b.dataset.v}`); },
   outOf: (b) => { S.list.out[b.dataset.k] = true; saveState(); render(true); },
   clearList: async () => { if (await confirmSheet('Clear the list?', 'Your recipes stay. Only the shopping list is emptied.', 'Clear the list')) { S.list = { ids: [], got: {}, out: {}, extra: [] }; saveState(); render(); } },
   sendList: async () => {
-    const { buy } = listItems(), left = [...Kitchen.ORDER.flatMap((a) => { const g = buy.filter((i) => i.aisle === a && !S.list.got[i.key]); return g.length ? [a, ...g.map((i) => '- ' + i.text + (i.optional ? ' (optional)' : '')), ''] : []; }), ...S.list.extra.filter((x) => !S.list.got['+' + x.id]).map((x) => '- ' + x.text)].join('\n').trim();
+    const buy = toBuy(), left = Kitchen.ORDER.flatMap((a) => { const g = buy.filter((i) => i.aisle === a && !S.list.got[i.k]); return g.length ? [a, ...g.map((i) => '- ' + i.text + (i.optional ? ' (optional)' : '')), ''] : []; }).join('\n').trim();
     if (!left) return toast('Everything is ticked off.');
     if (navigator.share) { try { await navigator.share({ text: left }); return; } catch (e) { if (e.name === 'AbortError') return; } }
     try { await navigator.clipboard.writeText(left); toast('List copied'); } catch { toast('The list could not be copied.'); }

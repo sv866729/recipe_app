@@ -79,6 +79,9 @@ textarea { display: block; resize: vertical; line-height: 1.5; }
 .line i { flex: none; width: 26px; height: 26px; border: var(--line); display: grid; place-items: center; color: transparent; }
 .line i svg { width: 18px; height: 18px; stroke-width: 3; }
 .line.done i { background: #000; color: #fff; } .line.done > span { text-decoration: line-through; }
+.buy { display: flex; border-bottom: 2px solid #000; } .buy .line { border-bottom: 0; flex: 1; min-width: 0; } .buy .dots { flex: none; width: 44px; margin-right: -10px; display: grid; place-items: center; } .buy .dots svg { width: 22px; height: 22px; stroke-width: 4; }
+.hint { font-size: 15px; margin-top: 14px; } .hint svg { width: 20px; height: 20px; stroke-width: 4; vertical-align: -5px; }
+.places { margin-top: 14px; border-top: 2px solid #000; } .places .line { text-align: left; padding: 9px 10px; } .places .on { background: var(--yellow); font-weight: 700; } .places svg { width: 22px; height: 22px; stroke-width: 3; }
 .line b.n { flex: none; width: 26px; font-size: 23px; font-weight: 900; align-self: flex-start; line-height: 1.2; }
 .line > span { flex: 1; min-width: 0; } .line em { font-style: normal; font-size: 15px; color: #444; max-width: 42%; text-align: right; }
 h2 { font-size: 28px; margin: 26px 0 12px; }

@@ -11,6 +11,7 @@ A recipe app that runs in the browser and works offline. Plain HTML, CSS and Jav
 - Pick recipes and get one shopping list, added up and grouped by store section
 - Share a recipe from an iPhone as a link. The recipe travels inside the link itself, without its photo or notes
 - One starter recipe that uses every feature, and can be edited or deleted
+- A shopping list sorted by store section, which remembers where she moves things
 - 300 everyday ingredients to tap or pick from while typing
 - A first-time walk-through, which the ? button runs again
 - A monthly reminder to save a backup file
